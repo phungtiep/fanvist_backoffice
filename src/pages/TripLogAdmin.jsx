@@ -77,7 +77,7 @@ export default function TripLogAdmin() {
           *,
           booking:bookings (*),
           vehicle:vehicles (plate_number),
-          driver:drivers (full_name, commission_percent)
+          driver:drivers (full_name, commission_rate)
         `);
 
       if (driverId) {
@@ -119,7 +119,7 @@ export default function TripLogAdmin() {
     setSavingId(row.id);
     try {
       const revenue = row.booking?.total_price || 0;
-      const commission = row.driver?.commission_percent || 70;
+      const commission = row.driver?.commission_rate || 70;
       const tollFees = Number(row.toll_fees || 0);
       const driverPay = Math.round((revenue - tollFees) * (commission / 100));
       const companyProfit = revenue - driverPay - tollFees;
@@ -235,7 +235,7 @@ export default function TripLogAdmin() {
               )}
               {details.map((r) => {
                 const revenue = r.booking?.total_price || 0;
-                const commission = r.driver?.commission_percent || 70;
+                const commission = r.driver?.commission_rate || 70;
                 const tollFees = Number(r.toll_fees || 0);
                 const driverPay = Math.round((revenue - tollFees) * (commission / 100));
                 const profit = revenue - driverPay - tollFees;
