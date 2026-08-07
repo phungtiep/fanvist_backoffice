@@ -347,6 +347,39 @@ export default function DriverSalaryAdmin() {
               })}
             </tbody>
 
+            {/* Tổng cộng */}
+            {details.length > 0 && (
+              <tfoot className="bg-slate-900/90 font-semibold">
+                <tr>
+                  <td className="px-3 py-3" colSpan={3}>TỔNG CỘNG</td>
+                  <td className="px-3 py-3 text-right text-white">
+                    {details.reduce((sum, r) => sum + (r.booking?.total_price || 0), 0).toLocaleString("vi-VN")} đ
+                  </td>
+                  <td className="px-3 py-3 text-right text-slate-300">
+                    {details.reduce((sum, r) => sum + (r.toll_fees || 0), 0).toLocaleString("vi-VN")} đ
+                  </td>
+                  <td className="px-3 py-3 text-right text-emerald-300">
+                    {details.reduce((sum, r) => {
+                      const total = r.booking?.total_price || 0;
+                      const toll = r.toll_fees || 0;
+                      const rate = summary.commission / 100;
+                      return sum + Math.round((total - toll) * rate);
+                    }, 0).toLocaleString("vi-VN")} đ
+                  </td>
+                  <td className="px-3 py-3 text-right text-yellow-300">
+                    {details.reduce((sum, r) => {
+                      const total = r.booking?.total_price || 0;
+                      const toll = r.toll_fees || 0;
+                      const rate = summary.commission / 100;
+                      const driverMoney = Math.round((total - toll) * rate);
+                      return sum + (total - driverMoney - toll);
+                    }, 0).toLocaleString("vi-VN")} đ
+                  </td>
+                  <td colSpan={2}></td>
+                </tr>
+              </tfoot>
+            )}
+
           </table>
         </div>
       </div>
