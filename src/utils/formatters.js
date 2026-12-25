@@ -55,6 +55,20 @@ export function formatLocalDate(date = new Date()) {
   )}`;
 }
 
+/**
+ * Chuẩn hóa giờ về định dạng 24h (HH:mm)
+ */
+export function formatTime24h(timeStr) {
+  if (!timeStr) return "—";
+  const s = String(timeStr).trim();
+  const match = s.match(/^(\d{1,2}):(\d{2})/);
+  if (match) {
+    const hh = String(Math.min(23, Math.max(0, Number(match[1])))).padStart(2, "0");
+    return `${hh}:${match[2]}`;
+  }
+  return s;
+}
+
 export const BOOKING_STATUS_META = {
   new: { label: "Mới", className: "bg-sky-500/20 text-sky-300 border-sky-500/30" },
   confirmed: { label: "Đã xác nhận", className: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30" },
