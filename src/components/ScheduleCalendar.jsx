@@ -217,16 +217,15 @@ export default function ScheduleCalendar() {
             .eq("booking_id", bookingId)
             .maybeSingle();
 
-        let commission = 70;
+        let commission = 0;
         if (driverId) {
             const { data } = await supabase
                 .from("drivers")
-                .select("commission_percent")
+                .select("commission_rate")
                 .eq("id", driverId)
                 .single();
 
-            if (data?.commission_percent)
-                commission = data.commission_percent;
+            commission = Number(data?.commission_rate ?? 0);
         }
 
         const total = selectedBooking.total_price || 0;
@@ -411,6 +410,11 @@ export default function ScheduleCalendar() {
                                             `}
                                         >
                                             <div className="flex items-center gap-1">
+                                                <span className="font-mono text-[9px] text-sky-300 truncate">
+                                                    {b.booking_code || "—"}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-1">
                                                 <span className="text-emerald-300 font-semibold">
                                                     {b.time}
                                                 </span>
@@ -469,6 +473,11 @@ export default function ScheduleCalendar() {
                         <h2 className="text-xl font-bold mb-3">Phân công chuyến</h2>
 
                         <div className="p-3 border border-slate-700 rounded-lg bg-[#10182f]">
+                            {selectedBooking.booking_code && (
+                                <div className="text-xs font-mono text-sky-300 mb-1">
+                                    Mã booking: {selectedBooking.booking_code}
+                                </div>
+                            )}
                             <div className="font-semibold text-base">
                                 {selectedBooking.full_name} —{" "}
                                 {selectedBooking.phone}

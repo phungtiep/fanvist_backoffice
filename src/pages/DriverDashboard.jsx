@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { supabase } from "../lib/supabase.js";
+import { formatVND, getPaymentStatusMeta } from "../utils/formatters.js";
 
 import {
   HiOutlineCalendar,
@@ -41,6 +43,164 @@ export default function DriverDashboard() {
   const [openSalaryDay, setOpenSalaryDay] = useState({});
 
   const [modalTrip, setModalTrip] = useState(null);
+  const [showPayForm, setShowPayForm] = useState(false);
+  const [payForm, setPayForm] = useState({
+    amount: "",
+    method: "cash",
+    note: "",
+    receipt_base64: "",
+    receipt_type: "",
+    receipt_name: "",
+  });
+  const [paySubmitting, setPaySubmitting] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  function showToast(msg, type = "success") {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3000);
+  }
+
+  function openTripModal(trip) {
+    setModalTrip(trip);
+    setShowPayForm(false);
+    const remaining = trip?.remaining_amount ?? (trip?.total_price || 0);
+    setPayForm({
+      amount: remaining > 0 ? String(remaining) : "",
+      method: "cash",
+      note: "",
+      receipt_base64: "",
+      receipt_type: "",
+      receipt_name: "",
+    });
+  }
+
+  function handleReceiptFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      return showToast("Ảnh biên lai tối đa 5MB!", "error");
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPayForm((prev) => ({
+        ...prev,
+        receipt_base64: String(reader.result || ""),
+        receipt_type: file.type,
+        receipt_name: file.name,
+      }));
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleDriverCollect(e) {
+    e.preventDefault();
+    if (!modalTrip) return;
+
+    const numericAmount = Math.round(Number(payForm.amount));
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return showToast("Số tiền thu phải lớn hơn 0!", "error");
+    }
+
+    const bookingId = modalTrip.booking_id || modalTrip.id;
+    setPaySubmitting(true);
+    try {
+      let ok = false;
+      let errMsg = "";
+
+      // Try Vercel API route first (supports optional receipt upload)
+      try {
+        const res = await fetch("/api/driver-payment", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            driver_id: driverId,
+            booking_id: bookingId,
+            amount: numericAmount,
+            method: payForm.method,
+            note: payForm.note,
+            receipt_base64: payForm.receipt_base64 || undefined,
+            receipt_type: payForm.receipt_type || undefined,
+          }),
+        });
+
+        const text = await res.text();
+        let json = null;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          json = null;
+        }
+
+        if (res.ok && json?.success) {
+          ok = true;
+        } else if (res.status === 404 && !payForm.receipt_base64) {
+          // Local Vite dev fallback when serverless API routes aren't mounted
+          const { error: rpcErr } = await supabase.rpc("driver_record_payment", {
+            p_driver_id: driverId,
+            p_booking_id: bookingId,
+            p_amount: numericAmount,
+            p_method: payForm.method,
+            p_note: payForm.note?.trim() || null,
+            p_receipt_url: null,
+            p_paid_at: new Date().toISOString(),
+          });
+          if (rpcErr) errMsg = rpcErr.message;
+          else ok = true;
+        } else {
+          errMsg = json?.error || "Không thể gửi xác nhận thu tiền.";
+        }
+      } catch (networkErr) {
+        if (!payForm.receipt_base64) {
+          const { error: rpcErr } = await supabase.rpc("driver_record_payment", {
+            p_driver_id: driverId,
+            p_booking_id: bookingId,
+            p_amount: numericAmount,
+            p_method: payForm.method,
+            p_note: payForm.note?.trim() || null,
+            p_receipt_url: null,
+            p_paid_at: new Date().toISOString(),
+          });
+          if (rpcErr) errMsg = rpcErr.message;
+          else ok = true;
+        } else {
+          errMsg = networkErr.message || "Lỗi kết nối.";
+        }
+      }
+
+      if (!ok) {
+        showToast(errMsg || "Ghi nhận thu tiền thất bại!", "error");
+        return;
+      }
+
+      showToast("Đã xác nhận thu tiền khách! Chờ admin đối soát.");
+      setShowPayForm(false);
+      await loadTrips();
+      setModalTrip((prev) => {
+        if (!prev) return null;
+        const nextPaid = Number(prev.paid_amount || 0) + numericAmount;
+        const total = Number(prev.total_price || 0);
+        const nextRem = total - nextPaid;
+        const nextStatus =
+          nextPaid <= 0
+            ? "unpaid"
+            : total > 0 && nextPaid > total
+              ? "overpaid"
+              : total > 0 && nextPaid === total
+                ? "paid"
+                : total === 0
+                  ? "paid"
+                  : "partial";
+        return {
+          ...prev,
+          paid_amount: nextPaid,
+          remaining_amount: nextRem,
+          payment_status: nextStatus,
+        };
+      });
+    } finally {
+      setPaySubmitting(false);
+    }
+  }
 
   /* ⭐ ROUTES DATA */
   const [routes, setRoutes] = useState([]);
@@ -305,21 +465,41 @@ export default function DriverDashboard() {
 
                   {openDay[date] && (
                     <div className="p-4 space-y-4 bg-slate-900">
-                      {list.map((b) => (
+                      {list.map((b) => {
+                        const payMeta = getPaymentStatusMeta(b.payment_status);
+                        const remaining = b.remaining_amount ?? (b.total_price || 0);
+                        return (
                         <div
-                          key={b.id}
+                          key={b.booking_id || b.id}
                           className="p-4 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer hover:bg-slate-700"
-                          onClick={() => setModalTrip(b)}
+                          onClick={() => openTripModal(b)}
                         >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="font-mono text-xs text-sky-300">
+                              {b.booking_code || "—"}
+                            </span>
+                            <span className={`px-2 py-0.5 text-[10px] rounded border ${payMeta.className}`}>
+                              {payMeta.label}
+                            </span>
+                          </div>
                           <div className="text-lg font-semibold">
                             {getRouteName(b.route)}
                           </div>
 
                           <div className="text-slate-400 text-sm">
-                            {b.time} • {b.total_price.toLocaleString("vi-VN")} đ
+                            {b.time} • {formatVND(b.total_price)}
+                          </div>
+                          <div className="text-xs text-slate-300 mt-1">
+                            Đã thu: <span className="text-emerald-400">{formatVND(b.paid_amount)}</span>
+                            {" • "}
+                            Còn thu: <span className={remaining > 0 ? "text-amber-300 font-semibold" : "text-slate-400"}>{formatVND(remaining)}</span>
+                            {b.is_locked && (
+                              <span className="ml-2 text-amber-300">• Đã khóa</span>
+                            )}
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -434,16 +614,18 @@ export default function DriverDashboard() {
                             <div className="space-y-4">
                               {row.trips.map((t) => (
                                 <div
-                                  key={t.id}
+                                  key={t.booking_id || t.id}
                                   className="p-4 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer hover:bg-slate-700"
-                                  onClick={() => setModalTrip(t)}
+                                  onClick={() => openTripModal(t)}
                                 >
+                                  <div className="text-xs font-mono text-sky-300 mb-0.5">
+                                    {t.booking_code || "—"}
+                                  </div>
                                   <div className="text-lg font-semibold">
                                     {getRouteName(t.route)}
                                   </div>
                                   <div className="text-slate-400">
-                                    {t.time} •{" "}
-                                    {t.total_price.toLocaleString("vi-VN")} đ
+                                    {t.time} • {formatVND(t.total_price)}
                                   </div>
                                 </div>
                               ))}
@@ -462,8 +644,8 @@ export default function DriverDashboard() {
 
       {/* ================ POPUP ================= */}
       {modalTrip && (
-        <div className="fixed inset-0 bg-black/40 flex justify-center items-center z-50 p-4">
-          <div className="bg-slate-800 w-full max-w-lg rounded-xl p-6 relative border border-slate-600">
+        <div className="fixed inset-0 bg-black/50 flex justify-center items-center z-50 p-4">
+          <div className="bg-slate-800 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl p-6 relative border border-slate-600">
 
             <button
               className="absolute top-3 right-3 text-xl"
@@ -471,6 +653,21 @@ export default function DriverDashboard() {
             >
               <HiX />
             </button>
+
+            <div className="flex items-center gap-2 flex-wrap mb-1">
+              {modalTrip.booking_code && (
+                <span className="px-2 py-0.5 text-xs font-mono rounded bg-slate-900 border border-slate-600 text-sky-300">
+                  {modalTrip.booking_code}
+                </span>
+              )}
+              <span
+                className={`px-2 py-0.5 text-xs rounded border ${
+                  getPaymentStatusMeta(modalTrip.payment_status).className
+                }`}
+              >
+                {getPaymentStatusMeta(modalTrip.payment_status).label}
+              </span>
+            </div>
 
             <h2 className="text-2xl font-bold mb-4">
               {getRouteName(modalTrip.route)}
@@ -556,11 +753,131 @@ export default function DriverDashboard() {
 
               <div className="flex items-center gap-3 text-green-400 font-bold text-xl">
                 <HiCurrencyDollar />
-                <span>{modalTrip.total_price.toLocaleString("vi-VN")} đ</span>
+                <span>{formatVND(modalTrip.total_price)}</span>
               </div>
+
+              <div className="grid grid-cols-2 gap-2 p-3 rounded-lg bg-slate-900/70 border border-slate-700 text-xs">
+                <div>
+                  <div className="text-slate-400">Đã thu</div>
+                  <div className="text-emerald-400 font-bold text-sm">
+                    {formatVND(modalTrip.paid_amount)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Còn phải thu</div>
+                  <div className="text-amber-300 font-bold text-sm">
+                    {formatVND(modalTrip.remaining_amount ?? modalTrip.total_price)}
+                  </div>
+                </div>
+              </div>
+
+              {modalTrip.is_locked ? (
+                <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs">
+                  Chuyến này đã được admin đối soát và khóa.
+                </div>
+              ) : !showPayForm ? (
+                <button
+                  type="button"
+                  onClick={() => setShowPayForm(true)}
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                >
+                  Xác nhận đã thu tiền khách
+                </button>
+              ) : (
+                <form
+                  onSubmit={handleDriverCollect}
+                  className="p-4 rounded-xl bg-slate-900 border border-emerald-500/40 space-y-3"
+                >
+                  <div className="font-semibold text-emerald-300">
+                    Xác nhận thu tiền khách
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">
+                      Số tiền đã thu (VND)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1000"
+                      required
+                      className="w-full p-2 rounded bg-slate-800 border border-slate-600 text-white"
+                      value={payForm.amount}
+                      onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">
+                      Hình thức thu
+                    </label>
+                    <select
+                      className="w-full p-2 rounded bg-slate-800 border border-slate-600 text-white"
+                      value={payForm.method}
+                      onChange={(e) => setPayForm({ ...payForm, method: e.target.value })}
+                    >
+                      <option value="cash">Tiền mặt</option>
+                      <option value="transfer">Chuyển khoản</option>
+                      <option value="card">Thẻ</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">
+                      Ghi chú
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full p-2 rounded bg-slate-800 border border-slate-600 text-white"
+                      placeholder="VD: Khách chuyển khoản / tiền mặt đủ"
+                      value={payForm.note}
+                      onChange={(e) => setPayForm({ ...payForm, note: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">
+                      Ảnh biên lai (tùy chọn, tối đa 5MB)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/heic"
+                      onChange={handleReceiptFile}
+                      className="text-xs text-slate-300 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-slate-700 file:text-white"
+                    />
+                    {payForm.receipt_name && (
+                      <div className="text-[11px] text-emerald-400 mt-1">
+                        Đã chọn: {payForm.receipt_name}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPayForm(false)}
+                      className="flex-1 py-2 rounded-lg bg-slate-700 hover:bg-slate-600"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={paySubmitting}
+                      className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold disabled:opacity-50"
+                    >
+                      {paySubmitting ? "Đang gửi..." : "Gửi xác nhận"}
+                    </button>
+                  </div>
+                </form>
+              )}
 
             </div>
           </div>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          className={`fixed top-5 right-5 px-4 py-2 rounded shadow-lg text-white z-[9999] ${
+            toast.type === "success" ? "bg-emerald-600" : "bg-red-600"
+          }`}
+        >
+          {toast.msg}
         </div>
       )}
     </div>

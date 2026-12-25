@@ -23,6 +23,7 @@ import TaxiDriverLogin from "./pages/TaxiDriverLogin.jsx";
 import TaxiDriverReport from "./pages/TaxiDriverReport.jsx";
 import TripLogAdmin from "./pages/TripLogAdmin.jsx";
 import BusinessReport from "./pages/BusinessReport.jsx";
+import ReconciliationReport from "./pages/ReconciliationReport.jsx";
 
 
 
@@ -59,6 +60,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
                     <Route path="driver-salary" element={<DriverSalaryAdmin />} />
                     <Route path="revenue" element={<RevenueDashboard />} />
                     <Route path="business-report" element={<BusinessReport />} />
+                    <Route path="reconciliation" element={<ReconciliationReport />} />
 
                     <Route path="taxi" element={<TaxiAdmin />} />
                     <Route path="taxi-driver" element={<TaxiDriverAdmin />} />

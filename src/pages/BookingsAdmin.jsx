@@ -1,7 +1,14 @@
 // src/pages/BookingsAdmin.jsx
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase.js";
-import { HiTrash, HiPencil, HiPlus, HiChevronLeft, HiChevronRight, HiClipboard } from "react-icons/hi2";
+import { HiTrash, HiPencil, HiPlus, HiChevronLeft, HiChevronRight, HiClipboard, HiBanknotes, HiLockClosed } from "react-icons/hi2";
+import BookingPaymentsModal from "../components/BookingPaymentsModal.jsx";
+import {
+  formatVND,
+  normalizePhone,
+  getBookingStatusMeta,
+  getPaymentStatusMeta,
+} from "../utils/formatters.js";
 
 /* =========================================================================
    MAIN COMPONENT — BOOKINGS ADMIN (MOBILE LIST + DESKTOP CALENDAR)
@@ -40,6 +47,9 @@ export default function BookingsAdmin() {
     show: false,
     id: null,
   });
+
+  // 👉 state cho popup thu tiền / đối soát
+  const [paymentModalBookingId, setPaymentModalBookingId] = useState(null);
 
   function showToast(message, type = "success") {
     setToast({ message, type });
@@ -99,6 +109,8 @@ export default function BookingsAdmin() {
   function rowToForm(row) {
     return {
       id: row.id,
+      booking_code: row.booking_code ?? "",
+      status: row.status ?? "new",
       full_name: row.full_name ?? "",
       phone: row.phone ?? "",
       email: row.email ?? "",
@@ -115,6 +127,13 @@ export default function BookingsAdmin() {
       adult_count: row.adult_count ?? 0,
       child_count: row.child_count ?? 0,
       total_price: row.total_price ?? 0,
+      deposit_amount: row.deposit_amount ?? 0,
+      paid_amount: row.paid_amount ?? 0,
+      remaining_amount: row.remaining_amount ?? (row.total_price ?? 0),
+      payment_status: row.payment_status ?? "unpaid",
+      is_locked: row.is_locked ?? false,
+      initial_deposit: 0,
+      initial_deposit_method: "transfer",
       driver_id: row.driver_id ?? "",
       vehicle_id: row.vehicle_id ?? "",
     };
@@ -128,10 +147,6 @@ export default function BookingsAdmin() {
   function getCarName(code) {
     const car = cars.find((c) => c.code === code);
     return car ? car.name_vi : code;
-  }
-
-  function formatLocalDate(date) {
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   }
 
 
@@ -154,7 +169,8 @@ export default function BookingsAdmin() {
      COPY BOOKING INFO
   ========================================================================= */
   function formatBookingText(b, routeName, carName) {
-    return `📌 Thông tin đặt xe mới
+    const remaining = b.remaining_amount ?? (b.total_price || 0);
+    return `📌 Thông tin đặt xe ${b.booking_code ? `(${b.booking_code})` : "mới"}
 ———————————————
 👤 Họ tên: ${b.full_name}
 📞 SĐT: ${b.phone}
@@ -166,7 +182,8 @@ export default function BookingsAdmin() {
 📅 Ngày đi: ${formatDateVN(b.date)}
 ⏰ Giờ đi: ${b.time}
 📝 Ghi chú: ${b.note || '—'}
-🤑 Tổng tiền: ${(b.total_price || 0).toLocaleString("vi-VN")} đ
+🤑 Tổng tiền: ${formatVND(b.total_price)}
+✅ Đã thu: ${formatVND(b.paid_amount)} • Còn nợ: ${formatVND(remaining)}
 ———————————————`;
   }
 
@@ -187,7 +204,7 @@ export default function BookingsAdmin() {
 
     if (search) {
       query = query.or(
-        `full_name.ilike.%${search}%,phone.ilike.%${search}%`
+        `full_name.ilike.%${search}%,phone.ilike.%${search}%,booking_code.ilike.%${search}%`
       );
     }
 
@@ -295,7 +312,7 @@ export default function BookingsAdmin() {
     setLoadingDelete(false);
     setConfirmDelete({ show: false, id: null });
 
-    if (error) return showToast("Không thể xóa booking!", "error");
+    if (error) return showToast(error.message || "Không thể xóa booking!", "error");
 
     showToast("Đã xóa booking!", "success");
     load();
@@ -315,16 +332,53 @@ export default function BookingsAdmin() {
 
     setLoadingSave(true);
 
+    // Exclude generated/read-only payment summary columns from direct write
     const payload = {
-      ...form,
+      full_name: form.full_name,
+      phone: normalizePhone(form.phone),
+      email: form.email,
+      route: form.route,
+      car_type: form.car_type,
+      pickup_place: form.pickup_place,
+      dropoff_place: form.dropoff_place,
+      date: form.date,
+      time: form.time,
+      round_trip: Boolean(form.round_trip),
+      return_date: form.return_date || null,
+      return_time: form.return_time || null,
+      note: form.note,
+      adult_count: Number(form.adult_count) || 0,
+      child_count: Number(form.child_count) || 0,
+      total_price: Number(form.total_price) || 0,
+      status: form.status || "new",
       driver_id: form.driver_id || null,
       vehicle_id: form.vehicle_id || null,
     };
 
     let error;
+    let createdBookingId = null;
     if (modalMode === "add") {
-      const res = await supabase.from("bookings").insert(payload);
+      const res = await supabase.from("bookings").insert(payload).select("id").single();
       error = res.error;
+      createdBookingId = res.data?.id || null;
+
+      // Nếu nhập tiền cọc ban đầu khi tạo booking -> ghi 1 dòng vào booking_payments
+      const initDep = Math.round(Number(form.initial_deposit) || 0);
+      if (!error && createdBookingId && initDep > 0) {
+        const { error: depErr } = await supabase.from("booking_payments").insert({
+          booking_id: createdBookingId,
+          payment_type: "deposit",
+          amount: initDep,
+          method: form.initial_deposit_method || "transfer",
+          collector_type: "office",
+          collector_name: "Văn phòng",
+          note: "Tiền cọc lúc tạo booking",
+          source: "admin",
+        });
+        if (depErr) {
+          showToast(`Đã tạo booking nhưng lỗi ghi cọc: ${depErr.message}`, "error");
+        }
+      }
     } else {
       const res = await supabase
         .from("bookings")
@@ -335,7 +389,7 @@ export default function BookingsAdmin() {
 
     setLoadingSave(false);
 
-    if (error) return showToast("Lưu thất bại!", "error");
+    if (error) return showToast(error.message || "Lưu thất bại!", "error");
 
     showToast("Lưu thành công!", "success");
     setModalOpen(false);
@@ -564,6 +618,7 @@ export default function BookingsAdmin() {
               setModalMode("edit");
               setModalOpen(true);
             }}
+            openPaymentsModal={(id) => setPaymentModalBookingId(id)}
             askDelete={askDelete}
             getRouteName={getRouteName}
             getCarName={getCarName}
@@ -616,7 +671,11 @@ export default function BookingsAdmin() {
                 </div>
 
                 <div className="space-y-1">
-                  {list.map((b) => (
+                  {list.map((b) => {
+                    const payMeta = getPaymentStatusMeta(b.payment_status);
+                    const statusMeta = getBookingStatusMeta(b.status);
+                    const remaining = b.remaining_amount ?? (b.total_price || 0);
+                    return (
                     <div
                       key={b.id}
                       onClick={() => {
@@ -631,6 +690,16 @@ export default function BookingsAdmin() {
       hover:bg-slate-700/80
     `}
                     >
+                      {/* Mã booking + trạng thái khóa */}
+                      <div className="flex items-center justify-between gap-1 mb-0.5">
+                        <span className="font-mono text-[9px] text-sky-300 truncate">
+                          {b.booking_code || "—"}
+                        </span>
+                        {b.is_locked && (
+                          <HiLockClosed className="w-3 h-3 text-amber-300 shrink-0" title="Đã khóa đối soát" />
+                        )}
+                      </div>
+
                       {/* Tuyến */}
                       <div className="truncate font-semibold text-slate-200">
                         {getRouteName(b.route)}
@@ -638,21 +707,42 @@ export default function BookingsAdmin() {
 
                       {/* Loại xe */}
                       <div className="text-[10px] text-slate-400 mb-1">
-                        {getCarName(b.car_type)}
+                        {getCarName(b.car_type)} • <span className={`px-1 rounded border text-[9px] ${statusMeta.className}`}>{statusMeta.label}</span>
                       </div>
 
-                      {/* Giá */}
-                      <div className="text-green-400 font-bold text-[12px] mb-2">
-                        {b.total_price.toLocaleString("vi-VN")} đ
+                      {/* Giá + trạng thái thu */}
+                      <div className="text-green-400 font-bold text-[12px]">
+                        {formatVND(b.total_price)}
+                      </div>
+                      <div className="flex items-center justify-between gap-1 mt-0.5 mb-1.5">
+                        <span className={`px-1 py-0.2 rounded border text-[9px] ${payMeta.className}`}>
+                          {payMeta.label}
+                        </span>
+                        {remaining > 0 && (b.paid_amount || 0) > 0 && (
+                          <span className="text-[9px] text-rose-300">
+                            Nợ {formatVND(remaining)}
+                          </span>
+                        )}
                       </div>
 
-                      {/* Giờ + nút edit/delete */}
+                      {/* Giờ + nút thu tiền/copy/edit/delete */}
                       <div className="flex justify-between items-center">
                         <span className="text-emerald-300 font-semibold text-[12px]">
                           {b.time}
                         </span>
 
                         <div className="flex gap-1">
+                          <div
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPaymentModalBookingId(b.id);
+                            }}
+                            className="p-1 rounded bg-emerald-700/80 hover:bg-emerald-600 text-emerald-100 cursor-pointer"
+                            title="Thu tiền / Đối soát"
+                          >
+                            <HiBanknotes className="w-3 h-3" />
+                          </div>
+
                           <div
                             onClick={(e) => {
                               e.stopPropagation();
@@ -688,7 +778,8 @@ export default function BookingsAdmin() {
                         </div>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
 
 
 
@@ -733,6 +824,21 @@ export default function BookingsAdmin() {
           vehicles={vehicles}
           routes={routes}
           cars={cars}
+          openPaymentsModal={(id) => {
+            setModalOpen(false);
+            setPaymentModalBookingId(id);
+          }}
+        />
+      )}
+
+      {/* MODAL THU TIỀN / ĐỐI SOÁT */}
+      {paymentModalBookingId && (
+        <BookingPaymentsModal
+          bookingId={paymentModalBookingId}
+          drivers={drivers}
+          onClose={() => setPaymentModalBookingId(null)}
+          onChanged={load}
+          showToast={showToast}
         />
       )}
 
@@ -777,6 +883,7 @@ function MobileAccordionDay({
   formatDateVN,
   openViewModal,
   openEditModal,
+  openPaymentsModal,
   askDelete,
   getRouteName,
   getCarName,
@@ -796,12 +903,22 @@ function MobileAccordionDay({
 
       {open && (
         <div className="p-3 space-y-3 bg-slate-900">
-          {items.map((b) => (
+          {items.map((b) => {
+            const payMeta = getPaymentStatusMeta(b.payment_status);
+            const remaining = b.remaining_amount ?? (b.total_price || 0);
+            return (
             <div
               key={b.id}
               onClick={() => openViewModal(b)}
               className="bg-slate-800 border border-slate-700 rounded-xl p-4 cursor-pointer hover:border-slate-500 transition"
             >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="font-mono text-xs text-sky-300">{b.booking_code || "—"}</span>
+                <span className={`px-2 py-0.5 text-[10px] rounded border ${payMeta.className}`}>
+                  {payMeta.label}
+                </span>
+              </div>
+
               <div className="font-semibold text-lg">{b.full_name}</div>
 
               <div className="text-slate-400 text-sm">
@@ -811,14 +928,30 @@ function MobileAccordionDay({
               <div className="text-sm mt-2">
                 <div>SĐT: {b.phone}</div>
                 <div>Giờ đi: {b.time}</div>
+                <div className="text-xs text-slate-300 mt-1">
+                  Đã thu: <span className="text-emerald-400 font-semibold">{formatVND(b.paid_amount)}</span>
+                  {" • "}
+                  Còn nợ: <span className={remaining > 0 ? "text-rose-400 font-semibold" : "text-slate-400"}>{formatVND(remaining)}</span>
+                </div>
               </div>
 
               <div className="flex justify-between items-center mt-4">
                 <div className="text-green-400 font-bold">
-                  {b.total_price.toLocaleString("vi-VN")} đ
+                  {formatVND(b.total_price)}
                 </div>
 
                 <div className="flex gap-2">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openPaymentsModal(b.id);
+                    }}
+                    className="p-2 rounded bg-emerald-700/60 hover:bg-emerald-600 text-emerald-100"
+                    title="Thu tiền / Đối soát"
+                  >
+                    <HiBanknotes />
+                  </button>
+
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -852,7 +985,8 @@ function MobileAccordionDay({
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -874,27 +1008,83 @@ function ModalViewEdit({
   vehicles,
   routes,
   cars,
+  openPaymentsModal,
 }) {
   const readOnly = modalMode === "view";
+  const payMeta = getPaymentStatusMeta(form.payment_status);
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex justify-center items-center z-[1000]">
-      <div className="bg-[#1E293B] p-6 rounded-xl w-[520px] max-h-[85vh] overflow-y-auto border border-slate-700 relative">
+    <div className="fixed inset-0 bg-black/50 flex justify-center items-center z-[1000] p-3">
+      <div className="bg-[#1E293B] p-6 rounded-xl w-full max-w-[540px] max-h-[85vh] overflow-y-auto border border-slate-700 relative">
         {loadingSave && (
           <div className="absolute inset-0 bg-black/40 flex justify-center items-center rounded-xl">
             <div className="w-10 h-10 border-4 border-white border-t-transparent rounded-full animate-spin" />
           </div>
         )}
 
-        <h2 className="text-xl font-bold mb-4">
-          {modalMode === "add"
-            ? "Thêm Booking"
-            : modalMode === "edit"
-              ? "Sửa Booking"
-              : "Chi tiết Booking"}
-        </h2>
+        <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
+          <h2 className="text-xl font-bold">
+            {modalMode === "add"
+              ? "Thêm Booking"
+              : modalMode === "edit"
+                ? "Sửa Booking"
+                : "Chi tiết Booking"}
+          </h2>
+          {form.booking_code && (
+            <span className="px-2 py-0.5 font-mono text-xs rounded bg-slate-900 border border-slate-600 text-sky-300">
+              {form.booking_code}
+            </span>
+          )}
+        </div>
+
+        {/* Payment Summary Bar for existing booking */}
+        {modalMode !== "add" && (
+          <div className="mb-4 p-3 rounded-xl bg-slate-900/70 border border-slate-700 text-xs space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-slate-300">Tình trạng thu tiền</span>
+              <span className={`px-2 py-0.5 rounded border ${payMeta.className}`}>
+                {payMeta.label}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <div className="text-slate-400">Tổng giá</div>
+                <div className="font-bold text-white">{formatVND(form.total_price)}</div>
+              </div>
+              <div>
+                <div className="text-slate-400">Đã thu</div>
+                <div className="font-bold text-emerald-400">{formatVND(form.paid_amount)}</div>
+              </div>
+              <div>
+                <div className="text-slate-400">Còn nợ</div>
+                <div className={`font-bold ${(form.remaining_amount || 0) > 0 ? "text-rose-400" : "text-emerald-300"}`}>
+                  {formatVND(form.remaining_amount)}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openPaymentsModal?.(form.id)}
+              className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs"
+            >
+              Mở quản lý các lần thu / đối soát
+            </button>
+          </div>
+        )}
 
         <div className="space-y-3 text-sm">
+          <SelectField
+            label="Trạng thái chuyến"
+            readOnly={readOnly}
+            value={form.status}
+            onChange={(v) => setForm({ ...form, status: v })}
+            options={[
+              { value: "new", label: "Mới (New)" },
+              { value: "confirmed", label: "Đã xác nhận (Confirmed)" },
+              { value: "completed", label: "Hoàn thành (Completed)" },
+              { value: "cancelled", label: "Đã hủy (Cancelled)" },
+            ]}
+          />
           <Field
             label="Họ tên"
             readOnly={readOnly}
@@ -902,10 +1092,10 @@ function ModalViewEdit({
             onChange={(v) => setForm({ ...form, full_name: v })}
           />
           <Field
-            label="Số điện thoại"
+            label="Số điện thoại (tự xóa khoảng trắng)"
             readOnly={readOnly}
             value={form.phone}
-            onChange={(v) => setForm({ ...form, phone: v })}
+            onChange={(v) => setForm({ ...form, phone: normalizePhone(v) })}
           />
           <Field
             label="Email"
@@ -1017,13 +1207,37 @@ function ModalViewEdit({
           />
 
           <Field
-            label="Tổng tiền"
+            label="Tổng tiền (VND)"
             readOnly={readOnly}
-            value={form.total_price}
+            value={readOnly ? formatVND(form.total_price) : form.total_price}
             onChange={(v) =>
               setForm({ ...form, total_price: Number(v) || 0 })
             }
           />
+
+          {modalMode === "add" && (
+            <div className="grid grid-cols-2 gap-2 p-3 rounded-lg bg-slate-900/60 border border-slate-700">
+              <Field
+                label="Tiền cọc ban đầu (nếu có)"
+                readOnly={false}
+                value={form.initial_deposit}
+                onChange={(v) =>
+                  setForm({ ...form, initial_deposit: Number(v) || 0 })
+                }
+              />
+              <SelectField
+                label="Hình thức cọc"
+                readOnly={false}
+                value={form.initial_deposit_method}
+                onChange={(v) => setForm({ ...form, initial_deposit_method: v })}
+                options={[
+                  { value: "transfer", label: "Chuyển khoản" },
+                  { value: "cash", label: "Tiền mặt" },
+                  { value: "card", label: "Thẻ" },
+                ]}
+              />
+            </div>
+          )}
 
           <Field
             label="Ghi chú"

@@ -1,6 +1,7 @@
 // src/pages/DriverSalaryAdmin.jsx
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase.js";
+import { getPaymentStatusMeta } from "../utils/formatters.js";
 
 export default function DriverSalaryAdmin() {
   // ======= DEFAULT DATE =======
@@ -268,10 +269,12 @@ export default function DriverSalaryAdmin() {
           <table className="min-w-full text-sm">
             <thead className="bg-slate-900/70 text-slate-300">
               <tr>
+                <th className="px-3 py-2 text-left">Mã Booking</th>
                 <th className="px-3 py-2">Ngày</th>
                 <th className="px-3 py-2">Tuyến</th>
                 <th className="px-3 py-2">Biển số</th>
                 <th className="px-3 py-2 text-right">Doanh thu</th>
+                <th className="px-3 py-2 text-center">Thu tiền</th>
                 <th className="px-3 py-2 text-right">Phí cầu đường</th>
                 <th className="px-3 py-2 text-right">Tài xế nhận</th>
                 <th className="px-3 py-2 text-right">Lợi nhuận</th>
@@ -288,9 +291,13 @@ export default function DriverSalaryAdmin() {
                 const rate = summary.commission / 100;
                 const driverMoney = Math.round((total - toll) * rate);
                 const companyMoney = total - driverMoney - toll;
+                const payMeta = getPaymentStatusMeta(r.booking?.payment_status);
 
                 return (
                   <tr key={r.id} className="border-t border-slate-700">
+                    <td className="px-3 py-2 font-mono text-xs text-sky-300 whitespace-nowrap">
+                      {r.booking?.booking_code || "—"}
+                    </td>
 
                     <td className="px-3 py-2">{formatDateVN(r.booking?.date)}</td>
 
@@ -298,8 +305,14 @@ export default function DriverSalaryAdmin() {
 
                     <td className="px-3 py-2">{r.vehicle?.plate_number || "—"}</td>
 
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
                       {total.toLocaleString("vi-VN")} đ
+                    </td>
+
+                    <td className="px-3 py-2 text-center whitespace-nowrap">
+                      <span className={`px-2 py-0.5 text-[11px] rounded border ${payMeta.className}`}>
+                        {payMeta.label}
+                      </span>
                     </td>
 
                     <td className="px-3 py-2 text-right text-slate-400">
@@ -351,10 +364,11 @@ export default function DriverSalaryAdmin() {
             {details.length > 0 && (
               <tfoot className="bg-slate-900/90 font-semibold">
                 <tr>
-                  <td className="px-3 py-3" colSpan={3}>TỔNG CỘNG</td>
+                  <td className="px-3 py-3" colSpan={4}>TỔNG CỘNG</td>
                   <td className="px-3 py-3 text-right text-white">
                     {details.reduce((sum, r) => sum + (r.booking?.total_price || 0), 0).toLocaleString("vi-VN")} đ
                   </td>
+                  <td></td>
                   <td className="px-3 py-3 text-right text-slate-300">
                     {details.reduce((sum, r) => sum + (r.toll_fees || 0), 0).toLocaleString("vi-VN")} đ
                   </td>

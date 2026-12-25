@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase.js";
 import { HiSave, HiRefresh } from "react-icons/hi";
+import { formatVND, getPaymentStatusMeta } from "../utils/formatters.js";
 
 export default function TripLogAdmin() {
   // ======= DEFAULT DATE =======
@@ -119,7 +120,7 @@ export default function TripLogAdmin() {
     setSavingId(row.id);
     try {
       const revenue = row.booking?.total_price || 0;
-      const commission = row.driver?.commission_rate || 70;
+      const commission = Number(row.driver?.commission_rate ?? 0);
       const tollFees = Number(row.toll_fees || 0);
       const driverPay = Math.round((revenue - tollFees) * (commission / 100));
       const companyProfit = revenue - driverPay - tollFees;
@@ -215,9 +216,11 @@ export default function TripLogAdmin() {
           <table className="min-w-full text-sm">
             <thead className="bg-slate-900/70 text-slate-300 font-medium">
               <tr>
+                <th className="px-4 py-3 text-left">Mã Booking</th>
                 <th className="px-4 py-3 text-left">Ngày & Giờ</th>
                 <th className="px-4 py-3 text-left">Tuyến / Tài xế</th>
                 <th className="px-4 py-3 text-right">Doanh thu</th>
+                <th className="px-4 py-3 text-center">Thu tiền</th>
                 <th className="px-4 py-3 text-right text-emerald-400">Lương xế</th>
                 <th className="px-4 py-3 text-center">Phí cầu đường (VNĐ)</th>
                 <th className="px-4 py-3 text-right text-yellow-300">Lợi nhuận</th>
@@ -228,21 +231,24 @@ export default function TripLogAdmin() {
             <tbody className="divide-y divide-slate-700/50">
               {details.length === 0 && !loading && (
                 <tr>
-                  <td colSpan="8" className="px-4 py-10 text-center text-slate-500 italic">
+                  <td colSpan="10" className="px-4 py-10 text-center text-slate-500 italic">
                     Không tìm thấy dữ liệu trong khoảng thời gian này.
                   </td>
                 </tr>
               )}
               {details.map((r) => {
                 const revenue = r.booking?.total_price || 0;
-                const commission = r.driver?.commission_rate || 70;
+                const commission = Number(r.driver?.commission_rate ?? 0);
                 const tollFees = Number(r.toll_fees || 0);
                 const driverPay = Math.round((revenue - tollFees) * (commission / 100));
                 const profit = revenue - driverPay - tollFees;
-
+                const payMeta = getPaymentStatusMeta(r.booking?.payment_status);
 
                 return (
                   <tr key={r.id} className="hover:bg-slate-700/30 transition-colors">
+                    <td className="px-4 py-3 font-mono text-xs text-sky-300 whitespace-nowrap">
+                      {r.booking?.booking_code || "—"}
+                    </td>
                     <td className="px-4 py-3">
                       <div className="font-medium">{formatDateVN(r.booking?.date)}</div>
                       <div className="text-xs text-slate-400">{r.booking?.time || "--:--"}</div>
@@ -255,11 +261,21 @@ export default function TripLogAdmin() {
                         {r.driver?.full_name || "—"} • {r.vehicle?.plate_number || "—"}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right font-medium text-slate-300">
-                      {revenue.toLocaleString("vi-VN")}
+                    <td className="px-4 py-3 text-right font-medium text-slate-300 whitespace-nowrap">
+                      {formatVND(revenue)}
                     </td>
-                    <td className="px-4 py-3 text-right text-emerald-400">
-                      {driverPay.toLocaleString("vi-VN")}
+                    <td className="px-4 py-3 text-center whitespace-nowrap">
+                      <span className={`px-2 py-0.5 text-[11px] rounded border ${payMeta.className}`}>
+                        {payMeta.label}
+                      </span>
+                      {Number(r.booking?.remaining_amount || 0) > 0 && (
+                        <div className="text-[10px] text-rose-400 mt-0.5">
+                          Nợ {formatVND(r.booking.remaining_amount)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right text-emerald-400 whitespace-nowrap">
+                      {formatVND(driverPay)}
                       <div className="text-[10px] opacity-70">({commission}%)</div>
                     </td>
                     <td className="px-4 py-3 text-center">
@@ -271,8 +287,8 @@ export default function TripLogAdmin() {
                         placeholder="0"
                       />
                     </td>
-                    <td className={`px-4 py-3 text-right font-bold ${profit >= 0 ? "text-yellow-300" : "text-red-400"}`}>
-                      {profit.toLocaleString("vi-VN")}
+                    <td className={`px-4 py-3 text-right font-bold whitespace-nowrap ${profit >= 0 ? "text-yellow-300" : "text-red-400"}`}>
+                      {formatVND(profit)}
                     </td>
                     <td className="px-4 py-3">
                       <input

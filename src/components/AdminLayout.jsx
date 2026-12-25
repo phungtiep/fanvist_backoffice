@@ -155,6 +155,9 @@ function Sidebar({ closeMenu, onLogout }) {
       <NavLink to="/admin/bookings" className={linkClass} onClick={handleClick}>
         Quản lý Booking
       </NavLink>
+      <NavLink to="/admin/reconciliation" className={linkClass} onClick={handleClick}>
+        Đối soát thu tiền
+      </NavLink>
       <NavLink to="/admin/trip-log" className={linkClass} onClick={handleClick}>
         Nhật ký & Lương chi tiết
       </NavLink>
