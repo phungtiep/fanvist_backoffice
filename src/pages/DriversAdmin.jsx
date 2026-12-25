@@ -89,6 +89,8 @@ export default function DriversAdmin() {
       email: "",
       birthdate: "",
       personal_number: "",
+      license_number: "",
+      license_expiry: "",
       address: "",
       avatar_url: "",
       base_salary: 0,
@@ -172,7 +174,21 @@ export default function DriversAdmin() {
               📞 {d.phone}
             </div>
 
-            <div className="text-sm">🚗 GPLX: {d.personal_number || "—"}</div>
+            <div className="text-sm">🚗 CCCD: {d.personal_number || "—"}</div>
+            <div className="text-xs text-slate-300 mt-0.5">
+              Bằng lái: {d.license_number || "—"}
+              {d.license_expiry && (
+                <span
+                  className={`ml-1 px-1.5 py-0.5 rounded border text-[10px] ${
+                    new Date(d.license_expiry) < new Date()
+                      ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                      : "bg-slate-800 text-slate-300 border-slate-600"
+                  }`}
+                >
+                  Hạn {d.license_expiry}
+                </span>
+              )}
+            </div>
 
             <div className="text-sm text-green-400 font-semibold mt-2">
               Lương cứng: {d.base_salary.toLocaleString("vi-VN")} đ
@@ -221,7 +237,9 @@ export default function DriversAdmin() {
               <Field label="Số điện thoại" readOnly={modalMode === "view"} value={form.phone} onChange={(v)=>setForm({...form,phone:v})}/>
               <Field label="Email" readOnly={modalMode === "view"} value={form.email} onChange={(v)=>setForm({...form,email:v})}/>
               <Field label="Ngày sinh" readOnly={modalMode === "view"} type="date" value={form.birthdate} onChange={(v)=>setForm({...form,birthdate:v})}/>
-              <Field label="GPLX" readOnly={modalMode === "view"} value={form.personal_number} onChange={(v)=>setForm({...form,personal_number:v})}/>
+              <Field label="CCCD (Mật khẩu đăng nhập)" readOnly={modalMode === "view"} value={form.personal_number} onChange={(v)=>setForm({...form,personal_number:v})}/>
+              <Field label="Số bằng lái (GPLX)" readOnly={modalMode === "view"} value={form.license_number} onChange={(v)=>setForm({...form,license_number:v})}/>
+              <Field label="Hạn bằng lái" readOnly={modalMode === "view"} type="date" value={form.license_expiry} onChange={(v)=>setForm({...form,license_expiry:v})}/>
               <Field label="Địa chỉ" readOnly={modalMode === "view"} value={form.address} onChange={(v)=>setForm({...form,address:v})}/>
               <Field label="Lương cứng" readOnly={modalMode === "view"} type="number" value={form.base_salary} onChange={(v)=>setForm({...form,base_salary:Number(v)})}/>
               <Field label="Hoa hồng (%)" readOnly={modalMode === "view"} type="number" value={form.commission_rate} onChange={(v)=>setForm({...form,commission_rate:Number(v)})}/>

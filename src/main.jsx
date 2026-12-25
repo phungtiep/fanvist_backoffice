@@ -24,6 +24,10 @@ import TaxiDriverReport from "./pages/TaxiDriverReport.jsx";
 import TripLogAdmin from "./pages/TripLogAdmin.jsx";
 import BusinessReport from "./pages/BusinessReport.jsx";
 import ReconciliationReport from "./pages/ReconciliationReport.jsx";
+import DashboardToday from "./pages/DashboardToday.jsx";
+import CustomersAdmin from "./pages/CustomersAdmin.jsx";
+import AuditLogsAdmin from "./pages/AuditLogsAdmin.jsx";
+import UsersAdmin from "./pages/UsersAdmin.jsx";
 
 
 
@@ -38,7 +42,6 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           <Route path="/driver-login-taxi" element={<TaxiDriverLogin />} />
 
           <Route path="/driver-dashboard" element={<DriverDashboard />} />
-          <Route path="/admin/schedule" element={<ScheduleCalendar />} />
           <Route path="/taxi/driver/report" element={<TaxiDriverReport />} />
           {/* Admin dashboard */}
           <Route
@@ -47,25 +50,27 @@ ReactDOM.createRoot(document.getElementById("root")).render(
               <ProtectedRoute>
                 <AdminLayout>
                   <Routes>
+                    <Route path="dashboard" element={<DashboardToday />} />
+                    <Route path="customers" element={<CustomersAdmin />} />
+                    <Route path="schedule" element={<ScheduleCalendar />} />
                     <Route path="routes" element={<RoutesAdmin />} />
                     <Route path="cars" element={<CarsAdmin />} />
                     <Route path="bookings" element={<BookingsAdmin />} />
-                    {/* Sau này thêm: cars, bookings, drivers... */}
-                    <Route
-                      path="*"
-                      element={<Navigate to="/admin/routes" replace />}
-                    />
                     <Route path="drivers" element={<DriversAdmin />} />
                     <Route path="vehicles" element={<VehiclesAdmin />} />
                     <Route path="driver-salary" element={<DriverSalaryAdmin />} />
                     <Route path="revenue" element={<RevenueDashboard />} />
                     <Route path="business-report" element={<BusinessReport />} />
                     <Route path="reconciliation" element={<ReconciliationReport />} />
-
                     <Route path="taxi" element={<TaxiAdmin />} />
                     <Route path="taxi-driver" element={<TaxiDriverAdmin />} />
                     <Route path="trip-log" element={<TripLogAdmin />} />
-
+                    <Route path="audit-logs" element={<AuditLogsAdmin />} />
+                    <Route path="users" element={<UsersAdmin />} />
+                    <Route
+                      path="*"
+                      element={<Navigate to="/admin/dashboard" replace />}
+                    />
                   </Routes>
 
 

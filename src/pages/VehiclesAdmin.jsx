@@ -11,6 +11,16 @@ export default function VehiclesAdmin() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState("add"); // add | edit
   const [form, setForm] = useState(null);
+  const [expenseVehicle, setExpenseVehicle] = useState(null);
+  const [expenses, setExpenses] = useState([]);
+  const [expForm, setExpForm] = useState({
+    expense_date: new Date().toISOString().slice(0, 10),
+    category: "maintenance",
+    amount: "",
+    odometer_km: "",
+    next_due_date: "",
+    note: "",
+  });
 
   const [loadingPage, setLoadingPage] = useState(true);
   const [loadingSave, setLoadingSave] = useState(false);
@@ -62,6 +72,11 @@ export default function VehiclesAdmin() {
       seats: 7,
       status: "available",
       driver_id: "",
+      inspection_expiry: "",
+      insurance_expiry: "",
+      next_maintenance_date: "",
+      next_oil_change_date: "",
+      road_fee_expiry: "",
       note: "",
     });
     setModalMode("add");
@@ -78,6 +93,11 @@ export default function VehiclesAdmin() {
       seats: v.seats ?? 7,
       status: v.status ?? "available",
       driver_id: v.driver_id ?? "",
+      inspection_expiry: v.inspection_expiry ?? "",
+      insurance_expiry: v.insurance_expiry ?? "",
+      next_maintenance_date: v.next_maintenance_date ?? "",
+      next_oil_change_date: v.next_oil_change_date ?? "",
+      road_fee_expiry: v.road_fee_expiry ?? "",
       note: v.note ?? "",
     });
     setModalMode("edit");
@@ -116,6 +136,11 @@ export default function VehiclesAdmin() {
       seats: Number(form.seats),
       status: form.status,
       driver_id: form.driver_id || null,
+      inspection_expiry: form.inspection_expiry || null,
+      insurance_expiry: form.insurance_expiry || null,
+      next_maintenance_date: form.next_maintenance_date || null,
+      next_oil_change_date: form.next_oil_change_date || null,
+      road_fee_expiry: form.road_fee_expiry || null,
       note: form.note,
     };
 
@@ -141,6 +166,52 @@ export default function VehiclesAdmin() {
     setForm(null);
     loadVehicles();
   };
+
+  async function openExpensesModal(v) {
+    setExpenseVehicle(v);
+    const { data } = await supabase
+      .from("vehicle_expenses")
+      .select("*")
+      .eq("vehicle_id", v.id)
+      .order("expense_date", { ascending: false });
+    setExpenses(data || []);
+  }
+
+  async function handleSaveExpense(e) {
+    e.preventDefault();
+    if (!expenseVehicle) return;
+    const { error } = await supabase.from("vehicle_expenses").insert({
+      vehicle_id: expenseVehicle.id,
+      expense_date: expForm.expense_date,
+      category: expForm.category,
+      amount: Math.round(Number(expForm.amount) || 0),
+      odometer_km: expForm.odometer_km ? Number(expForm.odometer_km) : null,
+      next_due_date: expForm.next_due_date || null,
+      note: expForm.note || null,
+    });
+    if (error) return showToast(error.message || "Lưu chi phí thất bại!", "error");
+    showToast("Đã ghi nhận chi phí xe!");
+    setExpForm({ ...expForm, amount: "", odometer_km: "", next_due_date: "", note: "" });
+    openExpensesModal(expenseVehicle);
+  }
+
+  function renderExpiryTag(label, dateStr) {
+    if (!dateStr) return null;
+    const now = new Date();
+    const d = new Date(dateStr);
+    const diffDays = Math.ceil((d - now) / (1000 * 60 * 60 * 24));
+    const cls =
+      diffDays < 0
+        ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+        : diffDays <= 30
+          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+          : "bg-slate-800 text-slate-300 border-slate-700";
+    return (
+      <span className={`px-2 py-0.5 text-[10px] rounded border ${cls}`}>
+        {label}: {dateStr} {diffDays < 0 ? "(Hết hạn)" : diffDays <= 30 ? `(Còn ${diffDays}n)` : ""}
+      </span>
+    );
+  }
 
   return (
     <div className="p-6 text-slate-200 relative">
@@ -184,20 +255,36 @@ export default function VehiclesAdmin() {
               {drivers.find((d) => d.id === v.driver_id)?.full_name || "—"}
             </div>
 
-            <div className="flex justify-end gap-3 mt-4">
-              <button
-                onClick={() => openEditModal(v)}
-                className="p-2 rounded hover:bg-slate-600"
-              >
-                <HiPencil />
-              </button>
+            <div className="mt-2 flex flex-wrap gap-1">
+              {renderExpiryTag("Đăng kiểm", v.inspection_expiry)}
+              {renderExpiryTag("Bảo hiểm", v.insurance_expiry)}
+              {renderExpiryTag("Bảo dưỡng", v.next_maintenance_date)}
+              {renderExpiryTag("Thay nhớt", v.next_oil_change_date)}
+              {renderExpiryTag("Phí ĐB", v.road_fee_expiry)}
+            </div>
 
+            <div className="flex justify-between items-center mt-4">
               <button
-                onClick={() => handleDelete(v.id)}
-                className="p-2 rounded hover:bg-red-600 hover:text-white"
+                onClick={() => openExpensesModal(v)}
+                className="px-2.5 py-1 text-xs rounded bg-amber-600/80 hover:bg-amber-500 text-white"
               >
-                <HiTrash />
+                Chi phí & Bảo dưỡng
               </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => openEditModal(v)}
+                  className="p-2 rounded hover:bg-slate-600"
+                >
+                  <HiPencil />
+                </button>
+
+                <button
+                  onClick={() => handleDelete(v.id)}
+                  className="p-2 rounded hover:bg-red-600 hover:text-white"
+                >
+                  <HiTrash />
+                </button>
+              </div>
             </div>
           </div>
         ))}
@@ -251,6 +338,11 @@ export default function VehiclesAdmin() {
                 </select>
               </div>
 
+              <Field label="Hạn đăng kiểm" type="date" value={form.inspection_expiry} onChange={(v)=>setForm({...form, inspection_expiry:v})}/>
+              <Field label="Hạn bảo hiểm" type="date" value={form.insurance_expiry} onChange={(v)=>setForm({...form, insurance_expiry:v})}/>
+              <Field label="Lịch bảo dưỡng kế tiếp" type="date" value={form.next_maintenance_date} onChange={(v)=>setForm({...form, next_maintenance_date:v})}/>
+              <Field label="Lịch thay nhớt kế tiếp" type="date" value={form.next_oil_change_date} onChange={(v)=>setForm({...form, next_oil_change_date:v})}/>
+              <Field label="Hạn phí đường bộ" type="date" value={form.road_fee_expiry} onChange={(v)=>setForm({...form, road_fee_expiry:v})}/>
               <Field label="Ghi chú" value={form.note} onChange={(v)=>setForm({...form, note:v})}/>
             </div>
 
@@ -263,6 +355,91 @@ export default function VehiclesAdmin() {
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* VEHICLE EXPENSES MODAL */}
+      {expenseVehicle && (
+        <div className="fixed inset-0 bg-black/60 flex justify-center items-center z-[1100] p-3">
+          <div className="bg-slate-900 border border-slate-700 rounded-xl p-5 w-full max-w-2xl max-h-[85vh] overflow-y-auto space-y-4">
+            <div className="flex justify-between items-center">
+              <h2 className="text-lg font-bold text-white">
+                Chi phí & Bảo dưỡng — {expenseVehicle.plate_number}
+              </h2>
+              <button
+                onClick={() => setExpenseVehicle(null)}
+                className="px-3 py-1 rounded bg-slate-700 text-xs"
+              >
+                Đóng
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveExpense} className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs bg-slate-800/70 p-3 rounded-lg border border-slate-700">
+              <input
+                type="date"
+                required
+                className="p-2 rounded bg-slate-900 border border-slate-700"
+                value={expForm.expense_date}
+                onChange={(e) => setExpForm({ ...expForm, expense_date: e.target.value })}
+              />
+              <select
+                className="p-2 rounded bg-slate-900 border border-slate-700"
+                value={expForm.category}
+                onChange={(e) => setExpForm({ ...expForm, category: e.target.value })}
+              >
+                <option value="maintenance">Bảo dưỡng</option>
+                <option value="oil_change">Thay nhớt</option>
+                <option value="inspection">Đăng kiểm</option>
+                <option value="insurance">Bảo hiểm</option>
+                <option value="repair">Sửa chữa</option>
+                <option value="fuel">Nhiên liệu</option>
+                <option value="other">Khác</option>
+              </select>
+              <input
+                type="number"
+                required
+                placeholder="Số tiền (VND)"
+                className="p-2 rounded bg-slate-900 border border-slate-700"
+                value={expForm.amount}
+                onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })}
+              />
+              <input
+                type="number"
+                placeholder="Số km (tùy chọn)"
+                className="p-2 rounded bg-slate-900 border border-slate-700"
+                value={expForm.odometer_km}
+                onChange={(e) => setExpForm({ ...expForm, odometer_km: e.target.value })}
+              />
+              <input
+                type="text"
+                placeholder="Ghi chú"
+                className="p-2 rounded bg-slate-900 border border-slate-700"
+                value={expForm.note}
+                onChange={(e) => setExpForm({ ...expForm, note: e.target.value })}
+              />
+              <button type="submit" className="p-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
+                + Thêm chi phí
+              </button>
+            </form>
+
+            <div className="space-y-2 text-xs">
+              {expenses.length === 0 ? (
+                <div className="text-slate-500 italic text-center py-4">Chưa có chi phí nào cho xe này.</div>
+              ) : (
+                expenses.map((ex) => (
+                  <div key={ex.id} className="p-2.5 rounded bg-slate-800 border border-slate-700 flex justify-between items-center">
+                    <div>
+                      <b>{ex.expense_date}</b> • {ex.category} {ex.odometer_km ? `• ${ex.odometer_km} km` : ""}
+                      <div className="text-slate-400">{ex.note || "—"}</div>
+                    </div>
+                    <div className="font-bold text-amber-300">
+                      {Number(ex.amount || 0).toLocaleString("vi-VN")} đ
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -287,11 +464,12 @@ export default function VehiclesAdmin() {
   );
 }
 
-function Field({ label, value, onChange }) {
+function Field({ label, value, onChange, type = "text" }) {
   return (
     <div>
       <div className="text-xs mb-1">{label}</div>
       <input
+        type={type}
         className="p-2 bg-slate-700 rounded w-full"
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}

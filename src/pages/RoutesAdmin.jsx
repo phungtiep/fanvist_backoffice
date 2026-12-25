@@ -195,15 +195,26 @@ function AccordionRow({
 }) {
   const contentRef = useRef(null);
 
+  const warnings = [];
+  if (route.price_4 === 0 || route.price_7 === 0) warnings.push("Có giá = 0đ");
+  if (route.price_4 && route.price_7 && route.price_7 < route.price_4) warnings.push("Giá 7 chỗ < 4 chỗ");
+  if (route.price_7 && route.price_16 && route.price_16 < route.price_7) warnings.push("Giá 16 chỗ < 7 chỗ");
+  if (route.price_16 && route.price_29 && route.price_29 < route.price_16) warnings.push("Giá 29 chỗ < 16 chỗ");
+
   return (
     <div className="border border-slate-800 bg-slate-900 rounded-xl">
       <button
         onClick={onToggle}
         className="w-full flex items-center justify-between px-4 py-4 hover:bg-slate-800"
       >
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-4 flex-wrap">
           <span className="text-slate-100 font-semibold">{route.code}</span>
           <span className="text-slate-400">{route.name}</span>
+          {warnings.length > 0 && (
+            <span className="px-2 py-0.5 text-[10px] rounded border bg-amber-500/20 text-amber-300 border-amber-500/40">
+              ⚠ {warnings.join(" • ")}
+            </span>
+          )}
         </div>
 
         <div

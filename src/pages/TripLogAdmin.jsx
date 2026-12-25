@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase.js";
 import { HiSave, HiRefresh } from "react-icons/hi";
 import { formatVND, getPaymentStatusMeta } from "../utils/formatters.js";
+import { exportToExcel } from "../utils/exporters.js";
 
 export default function TripLogAdmin() {
   // ======= DEFAULT DATE =======
@@ -122,25 +123,35 @@ export default function TripLogAdmin() {
       const revenue = row.booking?.total_price || 0;
       const commission = Number(row.driver?.commission_rate ?? 0);
       const tollFees = Number(row.toll_fees || 0);
+      const fuelCost = Number(row.fuel_cost || 0);
+      const parkingCost = Number(row.parking_cost || 0);
+      const otherCost = Number(row.other_cost || 0);
       const driverPay = Math.round((revenue - tollFees) * (commission / 100));
-      const companyProfit = revenue - driverPay - tollFees;
-
+      const companyProfit = revenue - driverPay - tollFees - fuelCost - parkingCost - otherCost;
 
       const { error } = await supabase
         .from("driver_assignments")
         .update({
           toll_fees: tollFees,
+          fuel_cost: fuelCost,
+          parking_cost: parkingCost,
+          other_cost: otherCost,
           company_profit: companyProfit,
           driver_pay: driverPay,
-          note: row.note
+          note: row.note,
         })
         .eq("id", row.id);
 
       if (error) throw error;
       showToast("Đã cập nhật chuyến xe");
-      
-      // Update local state instead of full reload to be snappy
-      setDetails(prev => prev.map(item => item.id === row.id ? { ...item, company_profit: companyProfit, driver_pay: driverPay } : item));
+
+      setDetails((prev) =>
+        prev.map((item) =>
+          item.id === row.id
+            ? { ...item, company_profit: companyProfit, driver_pay: driverPay }
+            : item
+        )
+      );
     } catch (err) {
       console.error("Update error:", err);
       showToast("Cập nhật thất bại", "error");
@@ -149,24 +160,64 @@ export default function TripLogAdmin() {
     }
   }
 
-  const handleTollChange = (id, val) => {
-    setDetails(prev => prev.map(item => item.id === id ? { ...item, toll_fees: val } : item));
+  const handleFieldChange = (id, field, val) => {
+    setDetails((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, [field]: val } : item))
+    );
   };
 
-  const handleNoteChange = (id, val) => {
-    setDetails(prev => prev.map(item => item.id === id ? { ...item, note: val } : item));
-  };
+  function handleExportExcel() {
+    try {
+      const rows = details.map((r) => {
+        const revenue = r.booking?.total_price || 0;
+        const commission = Number(r.driver?.commission_rate ?? 0);
+        const toll = Number(r.toll_fees || 0);
+        const fuel = Number(r.fuel_cost || 0);
+        const parking = Number(r.parking_cost || 0);
+        const other = Number(r.other_cost || 0);
+        const driverPay = Math.round((revenue - toll) * (commission / 100));
+        return {
+          "Mã Booking": r.booking?.booking_code || "",
+          "Ngày": r.booking?.date || "",
+          "Giờ": r.booking?.time || "",
+          "Tuyến": getRouteName(r.booking?.route),
+          "Tài xế": r.driver?.full_name || "",
+          "Biển số": r.vehicle?.plate_number || "",
+          "Doanh thu": revenue,
+          "Lương tài xế": driverPay,
+          "Cầu đường": toll,
+          "Tiền dầu": fuel,
+          "Bãi đậu": parking,
+          "Phí khác": other,
+          "Lợi nhuận thật": revenue - driverPay - toll - fuel - parking - other,
+          "Ghi chú": r.note || "",
+        };
+      });
+      exportToExcel(rows, `nhat-ky-chuyen-${fromDate}-${toDate}`, "NhatKy");
+      showToast("Đã xuất file Excel!");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
 
   return (
     <div className="p-6 text-slate-200">
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <h1 className="text-2xl font-bold">Nhật ký & Lương theo chuyến</h1>
-        <button 
+        <div className="flex gap-2">
+          <button
+            onClick={handleExportExcel}
+            className="px-3 py-2 bg-emerald-600 rounded-lg hover:bg-emerald-500 text-sm text-white"
+          >
+            Xuất Excel
+          </button>
+          <button
             onClick={loadTripLog}
-            className="p-2 bg-slate-700 rounded-lg hover:bg-slate-600 flex items-center gap-2"
-        >
+            className="p-2 bg-slate-700 rounded-lg hover:bg-slate-600 flex items-center gap-2 text-sm"
+          >
             <HiRefresh className={loading ? "animate-spin" : ""} /> Làm mới
-        </button>
+          </button>
+        </div>
       </div>
 
       {/* FILTER */}
@@ -214,24 +265,27 @@ export default function TripLogAdmin() {
       <div className="bg-slate-800/60 rounded-xl border border-slate-700 overflow-hidden shadow-xl">
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
-            <thead className="bg-slate-900/70 text-slate-300 font-medium">
+            <thead className="bg-slate-900/70 text-slate-300 font-medium text-xs">
               <tr>
-                <th className="px-4 py-3 text-left">Mã Booking</th>
-                <th className="px-4 py-3 text-left">Ngày & Giờ</th>
-                <th className="px-4 py-3 text-left">Tuyến / Tài xế</th>
-                <th className="px-4 py-3 text-right">Doanh thu</th>
-                <th className="px-4 py-3 text-center">Thu tiền</th>
-                <th className="px-4 py-3 text-right text-emerald-400">Lương xế</th>
-                <th className="px-4 py-3 text-center">Phí cầu đường (VNĐ)</th>
-                <th className="px-4 py-3 text-right text-yellow-300">Lợi nhuận</th>
-                <th className="px-4 py-3 text-left">Ghi chú</th>
-                <th className="px-4 py-3 text-center">Lưu</th>
+                <th className="px-3 py-3 text-left">Mã Booking</th>
+                <th className="px-3 py-3 text-left">Ngày & Giờ</th>
+                <th className="px-3 py-3 text-left">Tuyến / Tài xế</th>
+                <th className="px-3 py-3 text-right">Doanh thu</th>
+                <th className="px-3 py-3 text-center">Thu tiền</th>
+                <th className="px-3 py-3 text-right text-emerald-400">Lương xế</th>
+                <th className="px-2 py-3 text-center">Cầu đường</th>
+                <th className="px-2 py-3 text-center">Dầu</th>
+                <th className="px-2 py-3 text-center">Bãi đậu</th>
+                <th className="px-2 py-3 text-center">Phí khác</th>
+                <th className="px-3 py-3 text-right text-yellow-300">Lợi nhuận thật</th>
+                <th className="px-3 py-3 text-left">Ghi chú</th>
+                <th className="px-3 py-3 text-center">Lưu</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-700/50">
               {details.length === 0 && !loading && (
                 <tr>
-                  <td colSpan="10" className="px-4 py-10 text-center text-slate-500 italic">
+                  <td colSpan="13" className="px-4 py-10 text-center text-slate-500 italic">
                     Không tìm thấy dữ liệu trong khoảng thời gian này.
                   </td>
                 </tr>
@@ -240,32 +294,35 @@ export default function TripLogAdmin() {
                 const revenue = r.booking?.total_price || 0;
                 const commission = Number(r.driver?.commission_rate ?? 0);
                 const tollFees = Number(r.toll_fees || 0);
+                const fuelCost = Number(r.fuel_cost || 0);
+                const parkingCost = Number(r.parking_cost || 0);
+                const otherCost = Number(r.other_cost || 0);
                 const driverPay = Math.round((revenue - tollFees) * (commission / 100));
-                const profit = revenue - driverPay - tollFees;
+                const profit = revenue - driverPay - tollFees - fuelCost - parkingCost - otherCost;
                 const payMeta = getPaymentStatusMeta(r.booking?.payment_status);
 
                 return (
                   <tr key={r.id} className="hover:bg-slate-700/30 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-sky-300 whitespace-nowrap">
+                    <td className="px-3 py-3 font-mono text-xs text-sky-300 whitespace-nowrap">
                       {r.booking?.booking_code || "—"}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3 whitespace-nowrap">
                       <div className="font-medium">{formatDateVN(r.booking?.date)}</div>
                       <div className="text-xs text-slate-400">{r.booking?.time || "--:--"}</div>
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="truncate max-w-[150px] font-medium" title={getRouteName(r.booking?.route)}>
-                        {getRouteName(r.booking?.route)}
+                    <td className="px-3 py-3">
+                      <div className="truncate max-w-[140px] font-medium" title={getRouteName(r.booking?.route)}>
+                        {r.booking?.custom_route || getRouteName(r.booking?.route)}
                       </div>
-                      <div className="text-xs text-blue-400">
+                      <div className="text-xs text-blue-400 whitespace-nowrap">
                         {r.driver?.full_name || "—"} • {r.vehicle?.plate_number || "—"}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right font-medium text-slate-300 whitespace-nowrap">
+                    <td className="px-3 py-3 text-right font-medium text-slate-300 whitespace-nowrap">
                       {formatVND(revenue)}
                     </td>
-                    <td className="px-4 py-3 text-center whitespace-nowrap">
-                      <span className={`px-2 py-0.5 text-[11px] rounded border ${payMeta.className}`}>
+                    <td className="px-3 py-3 text-center whitespace-nowrap">
+                      <span className={`px-2 py-0.5 text-[10px] rounded border ${payMeta.className}`}>
                         {payMeta.label}
                       </span>
                       {Number(r.booking?.remaining_amount || 0) > 0 && (
@@ -274,28 +331,55 @@ export default function TripLogAdmin() {
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right text-emerald-400 whitespace-nowrap">
+                    <td className="px-3 py-3 text-right text-emerald-400 whitespace-nowrap">
                       {formatVND(driverPay)}
                       <div className="text-[10px] opacity-70">({commission}%)</div>
                     </td>
-                    <td className="px-4 py-3 text-center">
+                    <td className="px-2 py-3 text-center">
                       <input
                         type="number"
-                        className="w-24 px-2 py-1 bg-slate-900 border border-slate-600 rounded text-right text-white focus:ring-1 focus:ring-blue-500 outline-none"
-                        value={r.toll_fees || ""}
-                        onChange={(e) => handleTollChange(r.id, e.target.value)}
+                        className="w-20 px-1.5 py-1 bg-slate-900 border border-slate-600 rounded text-right text-xs text-white"
+                        value={r.toll_fees ?? ""}
+                        onChange={(e) => handleFieldChange(r.id, "toll_fees", e.target.value)}
                         placeholder="0"
                       />
                     </td>
-                    <td className={`px-4 py-3 text-right font-bold whitespace-nowrap ${profit >= 0 ? "text-yellow-300" : "text-red-400"}`}>
+                    <td className="px-2 py-3 text-center">
+                      <input
+                        type="number"
+                        className="w-20 px-1.5 py-1 bg-slate-900 border border-slate-600 rounded text-right text-xs text-white"
+                        value={r.fuel_cost ?? ""}
+                        onChange={(e) => handleFieldChange(r.id, "fuel_cost", e.target.value)}
+                        placeholder="0"
+                      />
+                    </td>
+                    <td className="px-2 py-3 text-center">
+                      <input
+                        type="number"
+                        className="w-20 px-1.5 py-1 bg-slate-900 border border-slate-600 rounded text-right text-xs text-white"
+                        value={r.parking_cost ?? ""}
+                        onChange={(e) => handleFieldChange(r.id, "parking_cost", e.target.value)}
+                        placeholder="0"
+                      />
+                    </td>
+                    <td className="px-2 py-3 text-center">
+                      <input
+                        type="number"
+                        className="w-20 px-1.5 py-1 bg-slate-900 border border-slate-600 rounded text-right text-xs text-white"
+                        value={r.other_cost ?? ""}
+                        onChange={(e) => handleFieldChange(r.id, "other_cost", e.target.value)}
+                        placeholder="0"
+                      />
+                    </td>
+                    <td className={`px-3 py-3 text-right font-bold whitespace-nowrap ${profit >= 0 ? "text-yellow-300" : "text-red-400"}`}>
                       {formatVND(profit)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <input
                         type="text"
-                        className="w-full px-2 py-1 bg-slate-900 border border-slate-600 rounded text-xs text-slate-300 outline-none focus:ring-1 focus:ring-blue-500"
+                        className="w-28 px-2 py-1 bg-slate-900 border border-slate-600 rounded text-xs text-slate-300 outline-none focus:ring-1 focus:ring-blue-500"
                         value={r.note || ""}
-                        onChange={(e) => handleNoteChange(r.id, e.target.value)}
+                        onChange={(e) => handleFieldChange(r.id, "note", e.target.value)}
                         placeholder="..."
                       />
                     </td>

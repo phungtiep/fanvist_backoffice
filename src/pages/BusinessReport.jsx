@@ -3,11 +3,12 @@ import { useEffect, useState, useMemo } from "react";
 import { supabase } from "../lib/supabase.js";
 import { HiTrendingUp, HiCash, HiChip, HiCalendar, HiChartBar } from "react-icons/hi";
 import { formatVND, getPaymentStatusMeta } from "../utils/formatters.js";
+import { exportToExcel, exportToPrintablePDF } from "../utils/exporters.js";
 
 export default function BusinessReport() {
   const [activeTab, setActiveTab] = useState("month"); // 'day', 'month', 'year'
   const [loading, setLoading] = useState(true);
-  const [data, setData] = useState({ bookings: [], assignments: [] });
+  const [data, setData] = useState({ bookings: [], assignments: [], vehicleExpenses: [] });
   
   // FILTERS
   const now = new Date();
@@ -27,26 +28,32 @@ export default function BusinessReport() {
       let aQuery = supabase.from("driver_assignments").select(`
         driver_pay,
         toll_fees,
+        fuel_cost,
+        parking_cost,
+        other_cost,
         booking:bookings!inner(date)
       `);
+      let vQuery = supabase.from("vehicle_expenses").select("expense_date, amount");
 
       if (activeTab === "day") {
         bQuery = bQuery.gte("date", dateRange.from).lte("date", dateRange.to);
         aQuery = aQuery.gte("booking.date", dateRange.from).lte("booking.date", dateRange.to);
+        vQuery = vQuery.gte("expense_date", dateRange.from).lte("expense_date", dateRange.to);
       } else if (activeTab === "month") {
         const firstDay = `${selectedYear}-01-01`;
         const lastDay = `${selectedYear}-12-31`;
         bQuery = bQuery.gte("date", firstDay).lte("date", lastDay);
         aQuery = aQuery.gte("booking.date", firstDay).lte("booking.date", lastDay);
+        vQuery = vQuery.gte("expense_date", firstDay).lte("expense_date", lastDay);
       }
-      // For 'year', we load all data (might need pagination or limits for large scale, but fine for now)
 
-      const [{ data: bData }, { data: aData }] = await Promise.all([
+      const [{ data: bData }, { data: aData }, { data: vData }] = await Promise.all([
         bQuery,
-        aQuery
+        aQuery,
+        vQuery,
       ]);
 
-      setData({ bookings: bData || [], assignments: aData || [] });
+      setData({ bookings: bData || [], assignments: aData || [], vehicleExpenses: vData || [] });
     } catch (err) {
       console.error("Load report error:", err);
     } finally {
@@ -71,14 +78,14 @@ export default function BusinessReport() {
       else key = `${d.getFullYear()}`;
 
       if (!reportMap.has(key)) {
-        reportMap.set(key, { key, revenue: 0, collected: 0, remaining: 0, salary: 0, toll: 0, profit: 0 });
+        reportMap.set(key, { key, revenue: 0, collected: 0, remaining: 0, salary: 0, toll: 0, tripOther: 0, vehicleCost: 0, profit: 0 });
       }
       reportMap.get(key).revenue += b.total_price || 0;
       reportMap.get(key).collected += b.paid_amount || 0;
       reportMap.get(key).remaining += b.remaining_amount ?? (b.total_price || 0);
     });
 
-    // 2. Group Assignments (Driver Pay, Toll Fees)
+    // 2. Group Assignments (Driver Pay, Toll Fees, Fuel, Parking, Other)
     data.assignments.forEach((a) => {
       let key;
       const d = new Date(a.booking?.date);
@@ -87,26 +94,42 @@ export default function BusinessReport() {
       else key = `${d.getFullYear()}`;
 
       if (!reportMap.has(key)) {
-        reportMap.set(key, { key, revenue: 0, collected: 0, remaining: 0, salary: 0, toll: 0, profit: 0 });
+        reportMap.set(key, { key, revenue: 0, collected: 0, remaining: 0, salary: 0, toll: 0, tripOther: 0, vehicleCost: 0, profit: 0 });
       }
-      reportMap.get(key).salary += a.driver_pay || 0;
-      reportMap.get(key).toll += a.toll_fees || 0;
+      reportMap.get(key).salary += Number(a.driver_pay || 0);
+      reportMap.get(key).toll += Number(a.toll_fees || 0);
+      reportMap.get(key).tripOther += Number(a.fuel_cost || 0) + Number(a.parking_cost || 0) + Number(a.other_cost || 0);
     });
 
-    // 3. Finalize
+    // 2b. Group Vehicle Expenses
+    (data.vehicleExpenses || []).forEach((ve) => {
+      let key;
+      const d = new Date(ve.expense_date);
+      if (activeTab === "day") key = ve.expense_date;
+      else if (activeTab === "month") key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      else key = `${d.getFullYear()}`;
+
+      if (!reportMap.has(key)) {
+        reportMap.set(key, { key, revenue: 0, collected: 0, remaining: 0, salary: 0, toll: 0, tripOther: 0, vehicleCost: 0, profit: 0 });
+      }
+      reportMap.get(key).vehicleCost += Number(ve.amount || 0);
+    });
+
+    // 3. Finalize (TRUE profit deducts salary + toll + fuel/parking/other + vehicle maintenance expenses)
     const list = Array.from(reportMap.values()).map(item => ({
       ...item,
-      profit: item.revenue - item.salary - item.toll
+      profit: item.revenue - item.salary - item.toll - item.tripOther - item.vehicleCost
     })).sort((a, b) => a.key.localeCompare(b.key));
 
     const totalRevenue = list.reduce((s, x) => s + x.revenue, 0);
     const totalCollected = list.reduce((s, x) => s + x.collected, 0);
     const totalRemaining = list.reduce((s, x) => s + x.remaining, 0);
     const totalSalary = list.reduce((s, x) => s + x.salary, 0);
-    const totalToll = list.reduce((s, x) => s + x.toll, 0);
+    const totalToll = list.reduce((s, x) => s + x.toll + x.tripOther + x.vehicleCost, 0);
+    const totalVehicleCost = list.reduce((s, x) => s + x.vehicleCost, 0);
     const totalProfit = totalRevenue - totalSalary - totalToll;
 
-    return { list, totalRevenue, totalCollected, totalRemaining, totalSalary, totalToll, totalProfit };
+    return { list, totalRevenue, totalCollected, totalRemaining, totalSalary, totalToll, totalVehicleCost, totalProfit };
   }, [data, activeTab]);
 
 
@@ -188,12 +211,69 @@ export default function BusinessReport() {
           </div>
         )}
 
-        <button 
-          onClick={loadData}
-          className="ml-auto px-5 py-2 bg-slate-700/50 hover:bg-slate-600 rounded-xl text-sm font-medium transition-colors"
-        >
-          {loading ? "Đang tải..." : "Cập nhật dữ liệu"}
-        </button>
+        <div className="ml-auto flex gap-2">
+          <button
+            onClick={() => {
+              try {
+                exportToExcel(
+                  stats.list.map((r) => ({
+                    "Thời gian": getLabel(r.key),
+                    "Doanh thu": r.revenue,
+                    "Đã thu": r.collected,
+                    "Còn nợ": r.remaining,
+                    "Lương xế": r.salary,
+                    "Cầu đường": r.toll,
+                    "Dầu/Bãi/Khác": r.tripOther,
+                    "Chi phí xe": r.vehicleCost,
+                    "Lợi nhuận thật": r.profit,
+                  })),
+                  `bao-cao-kinh-doanh-${activeTab}`,
+                  "BaoCao"
+                );
+              } catch (e) {
+                alert(e.message);
+              }
+            }}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-sm font-medium text-white"
+          >
+            Xuất Excel
+          </button>
+          <button
+            onClick={() => {
+              try {
+                exportToPrintablePDF({
+                  title: "Báo cáo kinh doanh Fanvist",
+                  subtitle: `Kỳ báo cáo: ${activeTab}`,
+                  columns: [
+                    { key: "label", label: "Thời gian" },
+                    { key: "revenue", label: "Doanh thu", align: "right" },
+                    { key: "salary", label: "Lương xế", align: "right" },
+                    { key: "expenses", label: "Tổng chi phí", align: "right" },
+                    { key: "profit", label: "Lợi nhuận thật", align: "right" },
+                  ],
+                  rows: stats.list.map((r) => ({
+                    label: getLabel(r.key),
+                    revenue: formatMoney(r.revenue),
+                    salary: formatMoney(r.salary),
+                    expenses: formatMoney(r.toll + r.tripOther + r.vehicleCost),
+                    profit: formatMoney(r.profit),
+                  })),
+                });
+              } catch (e) {
+                alert(e.message);
+              }
+            }}
+            className="px-4 py-2 bg-sky-600 hover:bg-sky-500 rounded-xl text-sm font-medium text-white"
+          >
+            Xuất PDF
+          </button>
+          <button 
+            onClick={loadData}
+            className="px-5 py-2 bg-slate-700/50 hover:bg-slate-600 rounded-xl text-sm font-medium transition-colors"
+          >
+            {loading ? "Đang tải..." : "Cập nhật dữ liệu"}
+          </button>
+        </div>
       </div>
 
       {/* KPI CARDS */}
@@ -231,8 +311,9 @@ export default function BusinessReport() {
           valueColor="text-rose-400"
         />
         <KPICard 
-          title="Tổng Cầu Đường" 
+          title="Tổng Chi Phí (Chuyến+Xe)" 
           value={stats.totalToll} 
+          subtitle={`Bảo dưỡng xe: ${formatMoney(stats.totalVehicleCost)}`}
           icon={<HiChartBar className="text-orange-400 text-2xl" />} 
           bgColor="bg-orange-500/10"
           borderColor="border-orange-500/20"

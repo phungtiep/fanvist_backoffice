@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase.js";
 import { getPaymentStatusMeta } from "../utils/formatters.js";
+import { exportToExcel } from "../utils/exporters.js";
 
 export default function DriverSalaryAdmin() {
   // ======= DEFAULT DATE =======
@@ -178,13 +179,44 @@ export default function DriverSalaryAdmin() {
   }
 
   async function approveRange() {
+    const ids = details.filter((r) => !r.paid).map((r) => r.id);
+    if (ids.length === 0) {
+      showToast("Không có chuyến chưa duyệt trong khoảng ngày này!");
+      return;
+    }
     await supabase
       .from("driver_assignments")
       .update({ paid: true, paid_at: new Date().toISOString() })
-      .eq("driver_id", driverId);
+      .in("id", ids);
 
-    showToast("Đã duyệt khoảng ngày!");
+    showToast(`Đã duyệt ${ids.length} chuyến trong khoảng ngày!`);
     loadSalary();
+  }
+
+  function handleExportSalary() {
+    try {
+      const rows = details.map((r) => {
+        const total = r.booking?.total_price || 0;
+        const toll = r.toll_fees || 0;
+        const rate = summary.commission / 100;
+        const driverMoney = Math.round((total - toll) * rate);
+        return {
+          "Mã Booking": r.booking?.booking_code || "",
+          "Ngày": r.booking?.date || "",
+          "Tuyến": getRouteName(r.booking?.route),
+          "Biển số": r.vehicle?.plate_number || "",
+          "Doanh thu": total,
+          "Cầu đường": toll,
+          "Tài xế nhận": driverMoney,
+          "Lợi nhuận": total - driverMoney - toll,
+          "Trạng thái duyệt": r.paid ? "Đã duyệt" : "Chưa duyệt",
+        };
+      });
+      exportToExcel(rows, `luong-tai-xe-${fromDate}-${toDate}`, "Luong");
+      showToast("Đã xuất file Excel!");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   }
 
   // ===== RENDER =====
@@ -249,9 +281,15 @@ export default function DriverSalaryAdmin() {
             <div className="flex gap-2 mt-3">
               <button
                 onClick={approveRange}
-                className="px-3 py-2 rounded bg-blue-600 hover:bg-blue-500"
+                className="px-3 py-2 rounded bg-blue-600 hover:bg-blue-500 text-sm"
               >
                 Duyệt khoảng ngày
+              </button>
+              <button
+                onClick={handleExportSalary}
+                className="px-3 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-sm"
+              >
+                Xuất Excel
               </button>
             </div>
           </div>

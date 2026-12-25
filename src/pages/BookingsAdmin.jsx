@@ -9,6 +9,7 @@ import {
   getBookingStatusMeta,
   getPaymentStatusMeta,
 } from "../utils/formatters.js";
+import { exportToExcel, exportToPrintablePDF } from "../utils/exporters.js";
 
 /* =========================================================================
    MAIN COMPONENT — BOOKINGS ADMIN (MOBILE LIST + DESKTOP CALENDAR)
@@ -27,6 +28,9 @@ export default function BookingsAdmin() {
 
   const [bookings, setBookings] = useState([]);
   const [search, setSearch] = useState("");
+  const [filterDriver, setFilterDriver] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+  const [filterPayment, setFilterPayment] = useState("");
   const [fromDate, setFromDate] = useState(defaultFrom);
   const [toDate, setToDate] = useState(defaultTo);
   const [modalOpen, setModalOpen] = useState(false);
@@ -115,7 +119,10 @@ export default function BookingsAdmin() {
       phone: row.phone ?? "",
       email: row.email ?? "",
       route: row.route ?? "",
+      custom_route: row.custom_route ?? "",
       car_type: row.car_type ?? "",
+      custom_car_type: row.custom_car_type ?? "",
+      customer_id: row.customer_id ?? null,
       pickup_place: row.pickup_place ?? "",
       dropoff_place: row.dropoff_place ?? "",
       date: row.date ?? "",
@@ -203,9 +210,20 @@ export default function BookingsAdmin() {
     let query = supabase.from("bookings").select("*");
 
     if (search) {
+      const s = search.trim();
+      const sPhone = normalizePhone(s);
       query = query.or(
-        `full_name.ilike.%${search}%,phone.ilike.%${search}%,booking_code.ilike.%${search}%`
+        `full_name.ilike.%${s}%,phone.ilike.%${sPhone}%,booking_code.ilike.%${s}%`
       );
+    }
+    if (filterDriver) {
+      query = query.eq("driver_id", filterDriver);
+    }
+    if (filterStatus) {
+      query = query.eq("status", filterStatus);
+    }
+    if (filterPayment) {
+      query = query.eq("payment_status", filterPayment);
     }
 
     query = query.lte("date", toDate);
@@ -267,7 +285,7 @@ export default function BookingsAdmin() {
 
   useEffect(() => {
     load();
-  }, [search, fromDate, toDate]);
+  }, [search, filterDriver, filterStatus, filterPayment, fromDate, toDate]);
 
   useEffect(() => {
     loadDrivers();
@@ -333,12 +351,36 @@ export default function BookingsAdmin() {
     setLoadingSave(true);
 
     // Exclude generated/read-only payment summary columns from direct write
+    const cleanPhone = normalizePhone(form.phone);
+    let customerId = form.customer_id || null;
+
+    // Tự động tạo/cập nhật khách hàng theo SĐT (không khoảng trắng)
+    if (cleanPhone) {
+      const { data: custData } = await supabase
+        .from("customers")
+        .upsert(
+          {
+            full_name: form.full_name?.trim() || "Khách hàng",
+            phone: cleanPhone,
+            email: form.email?.trim() || null,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "phone" }
+        )
+        .select("id")
+        .maybeSingle();
+      if (custData?.id) customerId = custData.id;
+    }
+
     const payload = {
       full_name: form.full_name,
-      phone: normalizePhone(form.phone),
+      phone: cleanPhone,
       email: form.email,
+      customer_id: customerId,
       route: form.route,
+      custom_route: form.custom_route?.trim() || null,
       car_type: form.car_type,
+      custom_car_type: form.custom_car_type?.trim() || null,
       pickup_place: form.pickup_place,
       dropoff_place: form.dropoff_place,
       date: form.date,
@@ -493,6 +535,73 @@ export default function BookingsAdmin() {
                 <HiChevronRight />
               </button>
             </div>
+
+            <div className="flex gap-2 ml-auto">
+              <button
+                onClick={() => {
+                  try {
+                    exportToExcel(
+                      bookings.map((b) => ({
+                        "Mã Booking": b.booking_code || "",
+                        "Ngày": b.date || "",
+                        "Giờ": b.time || "",
+                        "Khách hàng": b.full_name || "",
+                        "SĐT": b.phone || "",
+                        "Tuyến": b.custom_route || getRouteName(b.route),
+                        "Loại xe": b.custom_car_type || getCarName(b.car_type),
+                        "Tài xế": drivers.find((d) => d.id === b.driver_id)?.full_name || "",
+                        "Tổng giá": b.total_price || 0,
+                        "Đã thu": b.paid_amount || 0,
+                        "Còn nợ": b.remaining_amount ?? (b.total_price || 0),
+                        "Trạng thái": getBookingStatusMeta(b.status).label,
+                        "Thanh toán": getPaymentStatusMeta(b.payment_status).label,
+                        "Ghi chú": b.note || "",
+                      })),
+                      `bookings-${fromDate}-${toDate}`,
+                      "Bookings"
+                    );
+                  } catch (e) {
+                    showToast(e.message, "error");
+                  }
+                }}
+                className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white"
+              >
+                Xuất Excel
+              </button>
+              <button
+                onClick={() => {
+                  try {
+                    exportToPrintablePDF({
+                      title: `Danh sách Booking (${monthLabel})`,
+                      subtitle: `Tổng số: ${bookings.length} chuyến`,
+                      columns: [
+                        { key: "code", label: "Mã" },
+                        { key: "date", label: "Ngày/Giờ" },
+                        { key: "customer", label: "Khách / SĐT" },
+                        { key: "route", label: "Tuyến" },
+                        { key: "total", label: "Tổng giá", align: "right" },
+                        { key: "debt", label: "Còn nợ", align: "right" },
+                        { key: "pay", label: "Thu tiền" },
+                      ],
+                      rows: bookings.map((b) => ({
+                        code: b.booking_code || "—",
+                        date: `${b.date || ""} ${b.time || ""}`,
+                        customer: `${b.full_name} (${b.phone || ""})`,
+                        route: b.custom_route || getRouteName(b.route),
+                        total: formatVND(b.total_price),
+                        debt: formatVND(b.remaining_amount ?? b.total_price),
+                        pay: getPaymentStatusMeta(b.payment_status).label,
+                      })),
+                    });
+                  } catch (e) {
+                    showToast(e.message, "error");
+                  }
+                }}
+                className="px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-medium text-white"
+              >
+                Xuất PDF
+              </button>
+            </div>
           </div>
 
           <button
@@ -504,6 +613,46 @@ export default function BookingsAdmin() {
             <span className="hidden sm:inline font-bold">Thêm Booking</span>
           </button>
 
+        </div>
+
+        {/* ADVANCED FILTER BAR */}
+        <div className="flex flex-wrap gap-3 mb-4 text-xs">
+          <select
+            className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2"
+            value={filterDriver}
+            onChange={(e) => setFilterDriver(e.target.value)}
+          >
+            <option value="">Tất cả tài xế</option>
+            {drivers.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.full_name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2"
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+          >
+            <option value="">Tất cả trạng thái chuyến</option>
+            <option value="new">Mới (New)</option>
+            <option value="confirmed">Đã xác nhận (Confirmed)</option>
+            <option value="completed">Hoàn thành (Completed)</option>
+            <option value="cancelled">Đã hủy (Cancelled)</option>
+          </select>
+
+          <select
+            className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2"
+            value={filterPayment}
+            onChange={(e) => setFilterPayment(e.target.value)}
+          >
+            <option value="">Tất cả thanh toán</option>
+            <option value="unpaid">Chưa thu</option>
+            <option value="partial">Thu một phần</option>
+            <option value="paid">Đã thu đủ</option>
+            <option value="overpaid">Thu dư</option>
+          </select>
         </div>
       </div>
 
@@ -1013,6 +1162,92 @@ function ModalViewEdit({
   const readOnly = modalMode === "view";
   const payMeta = getPaymentStatusMeta(form.payment_status);
 
+  // Tự động điền thông tin khách cũ theo SĐT
+  const [customerMatched, setCustomerMatched] = useState(null);
+  const [legs, setLegs] = useState([]);
+  const [newLeg, setNewLeg] = useState({
+    leg_date: form.date || "",
+    leg_time: "",
+    route_label: "",
+    pickup_place: "",
+    dropoff_place: "",
+    note: "",
+  });
+
+  useEffect(() => {
+    if (modalMode !== "add" && form.id) {
+      supabase
+        .from("booking_legs")
+        .select("*")
+        .eq("booking_id", form.id)
+        .order("leg_order", { ascending: true })
+        .then(({ data }) => setLegs(data || []));
+    } else {
+      setLegs([]);
+    }
+  }, [modalMode, form.id]);
+
+  async function handlePhoneChange(raw) {
+    const clean = normalizePhone(raw);
+    setForm((prev) => ({ ...prev, phone: clean }));
+    if (clean.length >= 9) {
+      const { data } = await supabase
+        .from("customers")
+        .select("id, full_name, email")
+        .eq("phone", clean)
+        .maybeSingle();
+      if (data) {
+        setCustomerMatched(data);
+        setForm((prev) => ({
+          ...prev,
+          phone: clean,
+          customer_id: data.id,
+          full_name: prev.full_name || data.full_name,
+          email: prev.email || data.email || "",
+        }));
+      } else {
+        setCustomerMatched(null);
+      }
+    } else {
+      setCustomerMatched(null);
+    }
+  }
+
+  async function handleAddLeg() {
+    if (!form.id || !newLeg.leg_date) return;
+    const { data, error } = await supabase
+      .from("booking_legs")
+      .insert({
+        booking_id: form.id,
+        leg_order: legs.length + 1,
+        leg_date: newLeg.leg_date,
+        leg_time: newLeg.leg_time || null,
+        route_label: newLeg.route_label || null,
+        pickup_place: newLeg.pickup_place || null,
+        dropoff_place: newLeg.dropoff_place || null,
+        note: newLeg.note || null,
+      })
+      .select("*")
+      .single();
+    if (!error && data) {
+      setLegs((prev) => [...prev, data]);
+      setNewLeg({ leg_date: form.date || "", leg_time: "", route_label: "", pickup_place: "", dropoff_place: "", note: "" });
+    }
+  }
+
+  async function handleDeleteLeg(legId) {
+    await supabase.from("booking_legs").delete().eq("id", legId);
+    setLegs((prev) => prev.filter((l) => l.id !== legId));
+  }
+
+  // Cảnh báo giá 0đ hoặc ghi chú chứa số tiền có khả năng khác tổng giá
+  const priceWarning =
+    Number(form.total_price || 0) === 0
+      ? "⚠ Cảnh báo: Giá chuyến đang là 0 đ!"
+      : /\b\d{1,3}([.,]\d{3})+\b/.test(form.note || "")
+        ? "⚠ Lưu ý: Ghi chú có nhắc số tiền — kiểm tra khớp với Tổng tiền."
+        : null;
+
   return (
     <div className="fixed inset-0 bg-black/50 flex justify-center items-center z-[1000] p-3">
       <div className="bg-[#1E293B] p-6 rounded-xl w-full max-w-[540px] max-h-[85vh] overflow-y-auto border border-slate-700 relative">
@@ -1092,11 +1327,16 @@ function ModalViewEdit({
             onChange={(v) => setForm({ ...form, full_name: v })}
           />
           <Field
-            label="Số điện thoại (tự xóa khoảng trắng)"
+            label="Số điện thoại (tự xóa khoảng trắng & gợi ý khách cũ)"
             readOnly={readOnly}
             value={form.phone}
-            onChange={(v) => setForm({ ...form, phone: normalizePhone(v) })}
+            onChange={handlePhoneChange}
           />
+          {customerMatched && (
+            <div className="text-[11px] text-emerald-400 -mt-2">
+              ✓ Đã nhận diện khách cũ: <b>{customerMatched.full_name}</b>
+            </div>
+          )}
           <Field
             label="Email"
             readOnly={readOnly}
@@ -1112,12 +1352,26 @@ function ModalViewEdit({
             options={routes.map((r) => ({ value: r.code, label: r.name }))}
           />
 
+          <Field
+            label="Tuyến tùy chỉnh (nếu không có trong danh sách)"
+            readOnly={readOnly}
+            value={form.custom_route}
+            onChange={(v) => setForm({ ...form, custom_route: v })}
+          />
+
           <SelectField
             label="Loại xe"
             readOnly={readOnly}
             value={form.car_type}
             onChange={(v) => setForm({ ...form, car_type: v })}
             options={cars.map((c) => ({ value: c.code, label: c.name_vi }))}
+          />
+
+          <Field
+            label="Loại xe nhập tự do (nếu khác)"
+            readOnly={readOnly}
+            value={form.custom_car_type}
+            onChange={(v) => setForm({ ...form, custom_car_type: v })}
           />
 
           <Field
@@ -1245,6 +1499,67 @@ function ModalViewEdit({
             value={form.note}
             onChange={(v) => setForm({ ...form, note: v })}
           />
+
+          {priceWarning && (
+            <div className="p-2 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs">
+              {priceWarning}
+            </div>
+          )}
+
+          {/* MULTI-LEG SECTION (for existing booking) */}
+          {modalMode !== "add" && form.id && (
+            <div className="pt-3 mt-3 border-t border-slate-700 space-y-2">
+              <div className="font-semibold text-slate-200 text-xs uppercase">
+                Lịch trình nhiều chặng ({legs.length})
+              </div>
+              {legs.map((l, idx) => (
+                <div key={l.id} className="p-2 rounded bg-slate-900 border border-slate-700 flex justify-between items-start text-xs gap-2">
+                  <div>
+                    <b>Chặng {idx + 1}:</b> {l.leg_date} {l.leg_time || ""} • {l.route_label || `${l.pickup_place || ""} → ${l.dropoff_place || ""}`}
+                    {l.note && <div className="text-slate-400">{l.note}</div>}
+                  </div>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLeg(l.id)}
+                      className="text-rose-400 hover:underline shrink-0"
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </div>
+              ))}
+              {!readOnly && (
+                <div className="grid grid-cols-2 gap-2 bg-slate-900/60 p-2 rounded border border-slate-700">
+                  <input
+                    type="date"
+                    className="p-1.5 rounded bg-slate-800 border border-slate-700 text-xs"
+                    value={newLeg.leg_date}
+                    onChange={(e) => setNewLeg({ ...newLeg, leg_date: e.target.value })}
+                  />
+                  <input
+                    type="time"
+                    className="p-1.5 rounded bg-slate-800 border border-slate-700 text-xs"
+                    value={newLeg.leg_time}
+                    onChange={(e) => setNewLeg({ ...newLeg, leg_time: e.target.value })}
+                  />
+                  <input
+                    placeholder="Tên chặng / điểm đón → trả"
+                    className="col-span-2 p-1.5 rounded bg-slate-800 border border-slate-700 text-xs"
+                    value={newLeg.route_label}
+                    onChange={(e) => setNewLeg({ ...newLeg, route_label: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddLeg}
+                    className="col-span-2 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-white text-xs"
+                  >
+                    + Thêm chặng
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 mt-5">

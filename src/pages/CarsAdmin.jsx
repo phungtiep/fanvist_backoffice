@@ -18,6 +18,7 @@ export default function CarsAdmin() {
     name_vi: "",
     name_en: "",
     seat_count: "",
+    luggage_count: "",
     base_price: "",
     image_url: "",
     active: true,
@@ -52,7 +53,7 @@ export default function CarsAdmin() {
           ? {
               ...c,
               [key]:
-                key === "seat_count" || key === "base_price"
+                key === "seat_count" || key === "luggage_count" || key === "base_price"
                   ? Number(value)
                   : value,
             }
@@ -72,6 +73,7 @@ export default function CarsAdmin() {
         name_vi: car.name_vi,
         name_en: car.name_en,
         seat_count: car.seat_count,
+        luggage_count: car.luggage_count || null,
         base_price: car.base_price,
         image_url: car.image_url,
         active: car.active,
@@ -114,6 +116,7 @@ export default function CarsAdmin() {
       name_vi: newCar.name_vi,
       name_en: newCar.name_en,
       seat_count: Number(newCar.seat_count),
+      luggage_count: newCar.luggage_count ? Number(newCar.luggage_count) : null,
       base_price: Number(newCar.base_price),
       image_url: newCar.image_url,
       active: true,
@@ -231,6 +234,7 @@ export default function CarsAdmin() {
               <Input label="Tên (VI)" value={newCar.name_vi} onChange={(e)=>setNewCar({...newCar,name_vi:e.target.value})} />
               <Input label="Tên (EN)" value={newCar.name_en} onChange={(e)=>setNewCar({...newCar,name_en:e.target.value})} />
               <Input label="Số ghế" type="number" value={newCar.seat_count} onChange={(e)=>setNewCar({...newCar,seat_count:e.target.value})} />
+              <Input label="Sức chứa hành lý (vali)" type="number" value={newCar.luggage_count} onChange={(e)=>setNewCar({...newCar,luggage_count:e.target.value})} />
               <Input label="Giá cơ bản" type="number" value={newCar.base_price} onChange={(e)=>setNewCar({...newCar,base_price:e.target.value})} />
               <Input label="Image URL" value={newCar.image_url} onChange={(e)=>setNewCar({...newCar,image_url:e.target.value})} />
             </div>
@@ -321,6 +325,7 @@ function CarRow({
             <Input label="Tên (VI)" value={car.name_vi} onChange={(e)=>handleValue(car.id,"name_vi",e.target.value)} />
             <Input label="Tên (EN)" value={car.name_en} onChange={(e)=>handleValue(car.id,"name_en",e.target.value)} />
             <Input label="Số ghế" type="number" value={car.seat_count} onChange={(e)=>handleValue(car.id,"seat_count",e.target.value)} />
+            <Input label="Sức chứa hành lý" type="number" value={car.luggage_count ?? ""} onChange={(e)=>handleValue(car.id,"luggage_count",e.target.value)} />
             <Input label="Giá cơ bản" type="number" value={car.base_price} onChange={(e)=>handleValue(car.id,"base_price",e.target.value)} />
             <Input label="Image URL" value={car.image_url} onChange={(e)=>handleValue(car.id,"image_url",e.target.value)} />
           </div>

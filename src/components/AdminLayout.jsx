@@ -152,8 +152,14 @@ function Sidebar({ closeMenu, onLogout }) {
         </div>
       )}
       
+      <NavLink to="/admin/dashboard" className={linkClass} onClick={handleClick}>
+        Tổng quan hôm nay
+      </NavLink>
       <NavLink to="/admin/bookings" className={linkClass} onClick={handleClick}>
         Quản lý Booking
+      </NavLink>
+      <NavLink to="/admin/customers" className={linkClass} onClick={handleClick}>
+        Khách hàng
       </NavLink>
       <NavLink to="/admin/reconciliation" className={linkClass} onClick={handleClick}>
         Đối soát thu tiền
@@ -171,6 +177,9 @@ function Sidebar({ closeMenu, onLogout }) {
       </NavLink>
       <NavLink to="/admin/business-report" className={linkClass} onClick={handleClick}>
         Báo cáo kinh doanh tổng hợp
+      </NavLink>
+      <NavLink to="/admin/revenue" className={linkClass} onClick={handleClick}>
+        Báo cáo doanh thu
       </NavLink>
 
       <NavLink to="/admin/routes" className={linkClass} onClick={handleClick}>
@@ -198,6 +207,15 @@ function Sidebar({ closeMenu, onLogout }) {
       <NavLink to="/admin/taxi" className={linkClass} onClick={handleClick}>
         Báo cáo doanh thu Taxi
       </NavLink>
+
+      <div className="pt-2 mt-2 border-t border-slate-800 space-y-2">
+        <NavLink to="/admin/audit-logs" className={linkClass} onClick={handleClick}>
+          Nhật ký thao tác
+        </NavLink>
+        <NavLink to="/admin/users" className={linkClass} onClick={handleClick}>
+          Phân quyền người dùng
+        </NavLink>
+      </div>
     </nav>
   );
 }

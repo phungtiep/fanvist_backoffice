@@ -1,10 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { supabase } from "../lib/supabase.js";
 import { HiChevronLeft, HiChevronRight } from "react-icons/hi2";
-import { useNavigate } from "react-router-dom";
 
 export default function ScheduleCalendar() {
-    const navigate = useNavigate();
 
     const [currentMonth, setCurrentMonth] = useState(() => {
         const d = new Date();
@@ -24,6 +22,75 @@ export default function ScheduleCalendar() {
 
     const [selectedBooking, setSelectedBooking] = useState(null);
     const [saving, setSaving] = useState(false);
+    const [notifying, setNotifying] = useState(false);
+
+    // Phát hiện trùng lịch tài xế / xe với booking đang chọn
+    const conflicts = useMemo(() => {
+        if (!selectedBooking) return [];
+        const startA = selectedBooking.date;
+        const endA = selectedBooking.return_date || selectedBooking.date;
+        const found = [];
+
+        bookings.forEach((other) => {
+            if (other.id === selectedBooking.id) return;
+            if (other.status === "cancelled") return;
+            const startB = other.date;
+            const endB = other.return_date || other.date;
+            const overlaps = startA <= endB && endA >= startB;
+            if (!overlaps) return;
+
+            if (selectedBooking.driver_id && other.driver_id === selectedBooking.driver_id) {
+                found.push(
+                    `Trùng tài xế với ${other.booking_code || other.full_name} (${other.date} ${other.time || ""})`
+                );
+            }
+            if (selectedBooking.vehicle_id && other.vehicle_id === selectedBooking.vehicle_id) {
+                found.push(
+                    `Trùng xe với ${other.booking_code || other.full_name} (${other.date} ${other.time || ""})`
+                );
+            }
+        });
+        return found;
+    }, [selectedBooking, bookings]);
+
+    async function handleNotifyDriver() {
+        if (!selectedBooking?.driver_id) {
+            return showToast("Vui lòng chọn tài xế trước khi gửi thông báo!", "error");
+        }
+        const drv = drivers.find((d) => d.id === selectedBooking.driver_id);
+        setNotifying(true);
+        try {
+            const res = await fetch("/api/sendnotidriver", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    booking_id: selectedBooking.id,
+                    booking_code: selectedBooking.booking_code,
+                    driver_id: drv?.id,
+                    driver_name: drv?.full_name,
+                    driver_email: drv?.email,
+                    driver_phone: drv?.phone,
+                    customer_name: selectedBooking.full_name,
+                    customer_phone: selectedBooking.phone,
+                    date: selectedBooking.date,
+                    time: selectedBooking.time,
+                    route: getRouteName(selectedBooking.route),
+                    pickup_place: selectedBooking.pickup_place,
+                    dropoff_place: selectedBooking.dropoff_place,
+                }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                showToast(json.error || "Không gửi được thông báo!", "error");
+            } else {
+                showToast("Đã gửi thông báo chuyến mới cho tài xế!");
+            }
+        } catch (err) {
+            showToast(`Lỗi gửi thông báo: ${err.message}`, "error");
+        } finally {
+            setNotifying(false);
+        }
+    }
 
     /* ============================================================
        HELPERS
@@ -310,14 +377,7 @@ export default function ScheduleCalendar() {
     ============================================================ */
 
     return (
-        <div className="p-4 text-slate-100 w-full mx-auto pb-20 bg-[#0a0f1a] min-h-screen">
-            <button
-                onClick={() => navigate(-1)}
-                className="mb-4 px-4 py-2 bg-slate-700 rounded-lg"
-            >
-                ← Quay lại
-            </button>
-
+        <div className="p-4 text-slate-100 w-full mx-auto pb-20">
             <h1 className="text-2xl font-bold mb-2">Calendar phân công chuyến</h1>
 
             <div className="flex justify-center items-center gap-4 mb-4">
@@ -548,20 +608,40 @@ export default function ScheduleCalendar() {
                             </select>
                         </div>
 
-                        <div className="flex justify-end gap-2 mt-5">
+                        {/* CONFLICT WARNING */}
+                        {conflicts.length > 0 && (
+                            <div className="mt-3 p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs space-y-1">
+                                <div className="font-bold">⚠ Cảnh báo xung đột lịch:</div>
+                                {conflicts.map((c, idx) => (
+                                    <div key={idx}>• {c}</div>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="flex flex-wrap justify-between items-center gap-2 mt-5">
                             <button
-                                onClick={() => setSelectedBooking(null)}
-                                className="px-4 py-2 bg-slate-600 rounded-lg text-sm"
+                                onClick={handleNotifyDriver}
+                                disabled={notifying || !selectedBooking.driver_id}
+                                className="px-3 py-2 bg-emerald-700 hover:bg-emerald-600 rounded-lg text-xs disabled:opacity-50"
                             >
-                                Đóng
+                                {notifying ? "Đang gửi..." : "Gửi thông báo tài xế"}
                             </button>
 
-                            <button
-                                onClick={handleSaveAssign}
-                                className="px-4 py-2 bg-blue-600 rounded-lg hover:bg-blue-500 text-sm"
-                            >
-                                Lưu phân công
-                            </button>
+                            <div className="flex gap-2">
+                                <button
+                                    onClick={() => setSelectedBooking(null)}
+                                    className="px-4 py-2 bg-slate-600 rounded-lg text-sm"
+                                >
+                                    Đóng
+                                </button>
+
+                                <button
+                                    onClick={handleSaveAssign}
+                                    className="px-4 py-2 bg-blue-600 rounded-lg hover:bg-blue-500 text-sm"
+                                >
+                                    Lưu phân công
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
