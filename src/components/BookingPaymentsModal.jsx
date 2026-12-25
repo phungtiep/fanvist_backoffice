@@ -467,7 +467,7 @@ export default function BookingPaymentsModal({
                       <input
                         type="number"
                         min="1"
-                        step="1000"
+                        step="1"
                         placeholder="VD: 500000"
                         className="w-full p-2 rounded bg-slate-900 border border-slate-700"
                         value={form.amount}

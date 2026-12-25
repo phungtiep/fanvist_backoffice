@@ -798,7 +798,7 @@ export default function DriverDashboard() {
                     <input
                       type="number"
                       min="1"
-                      step="1000"
+                      step="1"
                       required
                       className="w-full p-2 rounded bg-slate-800 border border-slate-600 text-white"
                       value={payForm.amount}
