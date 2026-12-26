@@ -274,7 +274,11 @@ export default function BookingsAdmin() {
         query = query.eq("status", filterStatus);
       }
       if (filterPayment) {
-        query = query.eq("payment_status", filterPayment);
+        if (filterPayment === "__owing__") {
+          query = query.in("payment_status", ["unpaid", "partial"]).gt("remaining_amount", 0);
+        } else {
+          query = query.eq("payment_status", filterPayment);
+        }
       }
       if (toDate) {
         query = query.lte("date", toDate);
@@ -286,6 +290,10 @@ export default function BookingsAdmin() {
       if (error) throw error;
 
       const filtered = (data || []).filter((b) => {
+        if (filterPayment === "__owing__") {
+          const rem = Number(b.remaining_amount ?? (b.total_price || 0));
+          if (rem <= 0) return false;
+        }
         if (!fromDate && !toDate) return true;
         const start = b.date || "";
         const end = b.return_date ? b.return_date : start;
@@ -532,6 +540,13 @@ export default function BookingsAdmin() {
     const unassignedCount = bookings.filter(
       (b) => !b.driver_id && b.status !== "cancelled"
     ).length;
+    const owingCount = bookings.filter((b) => {
+      const rem = Number(b.remaining_amount ?? (b.total_price || 0));
+      return (
+        rem > 0 &&
+        (b.payment_status === "unpaid" || b.payment_status === "partial" || !b.payment_status)
+      );
+    }).length;
     const completedUnpaidCount = bookings.filter(
       (b) => b.status === "completed" && Number(b.remaining_amount ?? (b.total_price || 0)) > 0
     ).length;
@@ -542,6 +557,7 @@ export default function BookingsAdmin() {
       totalDebt,
       zeroPriceCount,
       unassignedCount,
+      owingCount,
       completedUnpaidCount,
     };
   }, [bookings]);
@@ -706,8 +722,10 @@ export default function BookingsAdmin() {
       {!isLoading &&
         (stats.zeroPriceCount > 0 ||
           stats.unassignedCount > 0 ||
-          stats.completedUnpaidCount > 0) && (
-          <div className="flex flex-wrap gap-2 text-xs">
+          stats.owingCount > 0 ||
+          stats.completedUnpaidCount > 0 ||
+          filterPayment === "__owing__") && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             {stats.zeroPriceCount > 0 && (
               <span className="px-2.5 py-1 rounded-lg border bg-rose-500/15 text-rose-300 border-rose-500/30">
                 ⚠ {stats.zeroPriceCount} booking giá 0đ
@@ -718,8 +736,29 @@ export default function BookingsAdmin() {
                 ⚠ {stats.unassignedCount} booking chưa gán tài xế
               </span>
             )}
+            {(stats.owingCount > 0 || filterPayment === "__owing__") && (
+              <button
+                type="button"
+                onClick={() =>
+                  setFilterPayment((prev) => (prev === "__owing__" ? "" : "__owing__"))
+                }
+                title={
+                  filterPayment === "__owing__"
+                    ? "Bấm để bỏ lọc chưa thu đủ"
+                    : "Bấm để lọc các booking còn nợ > 0"
+                }
+                className={`px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+                  filterPayment === "__owing__"
+                    ? "bg-orange-500/30 text-orange-100 border-orange-400 ring-2 ring-orange-400/40 font-semibold"
+                    : "bg-orange-500/15 text-orange-300 border-orange-500/30 hover:bg-orange-500/25"
+                }`}
+              >
+                ⚠ {stats.owingCount} booking chưa thu đủ
+                {filterPayment === "__owing__" ? " (đang lọc • bấm để bỏ)" : ""}
+              </button>
+            )}
             {stats.completedUnpaidCount > 0 && (
-              <span className="px-2.5 py-1 rounded-lg border bg-orange-500/15 text-orange-300 border-orange-500/30">
+              <span className="px-2.5 py-1 rounded-lg border bg-red-500/15 text-red-300 border-red-500/30">
                 ⚠ {stats.completedUnpaidCount} booking hoàn thành chưa thu đủ
               </span>
             )}
@@ -808,6 +847,7 @@ export default function BookingsAdmin() {
               onChange={(e) => setFilterPayment(e.target.value)}
             >
               <option value="">Tất cả thanh toán</option>
+              <option value="__owing__">⚠ Chưa thu đủ (còn nợ &gt; 0)</option>
               <option value="unpaid">Chưa thu</option>
               <option value="partial">Thu một phần</option>
               <option value="paid">Đã thu đủ</option>
@@ -1710,11 +1750,10 @@ function ModalViewEdit({
                     value={newLeg.leg_date}
                     onChange={(e) => setNewLeg({ ...newLeg, leg_date: e.target.value })}
                   />
-                  <input
-                    type="time"
-                    className="p-1.5 rounded bg-slate-800 border border-slate-700 text-xs"
+                  <Time24Input
                     value={newLeg.leg_time}
-                    onChange={(e) => setNewLeg({ ...newLeg, leg_time: e.target.value })}
+                    onChange={(v) => setNewLeg({ ...newLeg, leg_time: v })}
+                    compact
                   />
                   <input
                     placeholder="Tên chặng / điểm đón → trả"
@@ -1777,6 +1816,8 @@ function InputDateTime({ label, type, readOnly, value, displayValue, onChange })
       <label className="text-xs mb-1 block">{label}</label>
       {readOnly ? (
         <div className="p-2 bg-slate-700 rounded">{displayValue || value || "—"}</div>
+      ) : type === "time" ? (
+        <Time24Input value={value} onChange={onChange} />
       ) : (
         <input
           type={type}
@@ -1785,6 +1826,59 @@ function InputDateTime({ label, type, readOnly, value, displayValue, onChange })
           onChange={(e) => onChange(e.target.value)}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * Bộ chọn giờ chuẩn 24h (00–23 : 00–59), không phụ thuộc locale AM/PM của hệ điều hành.
+ */
+function Time24Input({ value, onChange, compact = false }) {
+  const normalized = value ? formatTime24h(value) : "";
+  const match = normalized.match(/^(\d{2}):(\d{2})$/);
+  const hh = match ? match[1] : "";
+  const mm = match ? match[2] : "";
+  const cls = compact
+    ? "flex-1 p-1.5 rounded bg-slate-800 border border-slate-700 text-xs"
+    : "flex-1 p-2 bg-slate-700 rounded";
+
+  const emit = (nextH, nextM) => {
+    if (!nextH && !nextM) {
+      onChange("");
+    } else {
+      onChange(`${nextH || "00"}:${nextM || "00"}`);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <select
+        className={cls}
+        value={hh}
+        onChange={(e) => emit(e.target.value, mm)}
+        aria-label="Giờ (24h)"
+      >
+        <option value="">--</option>
+        {Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0")).map((h) => (
+          <option key={h} value={h}>
+            {h}
+          </option>
+        ))}
+      </select>
+      <span className="text-slate-400 font-bold">:</span>
+      <select
+        className={cls}
+        value={mm}
+        onChange={(e) => emit(hh, e.target.value)}
+        aria-label="Phút"
+      >
+        <option value="">--</option>
+        {Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0")).map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

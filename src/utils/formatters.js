@@ -56,11 +56,28 @@ export function formatLocalDate(date = new Date()) {
 }
 
 /**
- * Chuẩn hóa giờ về định dạng 24h (HH:mm)
+ * Chuẩn hóa giờ về định dạng 24h (HH:mm).
+ * Hỗ trợ cả "16:00", "16:00:00", "4:00PM", "4:00 PM", "12:15 AM".
  */
 export function formatTime24h(timeStr) {
   if (!timeStr) return "—";
   const s = String(timeStr).trim();
+  if (!s) return "—";
+
+  const ampmMatch = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+  if (ampmMatch) {
+    let hh = Number(ampmMatch[1]);
+    const mm = ampmMatch[2];
+    const period = ampmMatch[3].toUpperCase();
+    if (period === "AM") {
+      if (hh === 12) hh = 0;
+    } else if (hh < 12) {
+      hh += 12;
+    }
+    hh = Math.min(23, Math.max(0, hh));
+    return `${String(hh).padStart(2, "0")}:${mm}`;
+  }
+
   const match = s.match(/^(\d{1,2}):(\d{2})/);
   if (match) {
     const hh = String(Math.min(23, Math.max(0, Number(match[1])))).padStart(2, "0");
