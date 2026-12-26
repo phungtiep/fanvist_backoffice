@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, useContext } from "react";
 import { supabase } from "../lib/supabase.js";
 import { AuthContext } from "../context/AuthProvider.jsx";
 import BookingPaymentsModal from "../components/BookingPaymentsModal.jsx";
+import DailyCashCloseSection from "../components/DailyCashCloseSection.jsx";
 import { HiArrowPath, HiCheckCircle, HiLockClosed } from "react-icons/hi2";
 import {
   formatVND,
@@ -27,7 +28,7 @@ export default function ReconciliationReport() {
   );
   const [driverFilter, setDriverFilter] = useState("");
   const [payStatusFilter, setPayStatusFilter] = useState("");
-  const [activeTab, setActiveTab] = useState("daily"); // 'daily' | 'collector' | 'bookings'
+  const [activeTab, setActiveTab] = useState("daily"); // 'daily' | 'collector' | 'bookings' | 'closeout'
 
   const [drivers, setDrivers] = useState([]);
   const [rows, setRows] = useState([]);
@@ -290,6 +291,7 @@ export default function ReconciliationReport() {
           { id: "daily", label: `Theo ngày (${byDay.length})` },
           { id: "collector", label: `Theo người thu / Tài xế (${byCollector.length})` },
           { id: "bookings", label: `Chi tiết từng booking (${rows.length})` },
+          { id: "closeout", label: "Chốt tiền cuối ngày" },
         ].map((t) => (
           <button
             key={t.id}
@@ -520,6 +522,15 @@ export default function ReconciliationReport() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {/* TAB 4: DAILY CASH CLOSE-OUT */}
+      {activeTab === "closeout" && (
+        <DailyCashCloseSection
+          drivers={drivers}
+          actorName={actorName}
+          showToast={showToast}
+        />
       )}
 
       {paymentModalBookingId && (
