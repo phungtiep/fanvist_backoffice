@@ -242,7 +242,7 @@ export default function BusinessReport() {
             onClick={() => {
               try {
                 exportToPrintablePDF({
-                  title: "Báo cáo kinh doanh Fanvist",
+                  title: "Báo cáo kinh doanh TMP Travel",
                   subtitle: `Kỳ báo cáo: ${activeTab}`,
                   columns: [
                     { key: "label", label: "Thời gian" },

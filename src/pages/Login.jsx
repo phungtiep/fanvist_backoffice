@@ -39,7 +39,7 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-slate-950">
       <div className="w-full max-w-md bg-slate-900/80 border border-slate-800 rounded-2xl p-8 shadow-xl">
         <h1 className="text-2xl font-semibold mb-2 text-white">
-          Fanvist Backoffice
+          TMP Travel Backoffice
         </h1>
         <p className="text-sm text-slate-400 mb-6">
           Đăng nhập để quản lý tuyến đường và bảng giá.

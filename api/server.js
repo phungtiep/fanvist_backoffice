@@ -53,5 +53,5 @@ app.all("/api/sendnotidriver", adapt(sendNotiDriverHandler));
 app.all("/api/driver-payment", adapt(driverPaymentHandler));
 
 app.listen(PORT, () => {
-  console.log(`Fanvist local API server listening on http://localhost:${PORT}`);
+  console.log(`TMP Travel local API server listening on http://localhost:${PORT}`);
 });

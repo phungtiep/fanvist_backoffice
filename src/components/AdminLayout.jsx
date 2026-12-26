@@ -59,7 +59,7 @@ export default function AdminLayout({ children }) {
           <HiMenu size={28} />
         </button>
 
-        <span className="text-lg font-semibold">Fanvist Backoffice</span>
+        <span className="text-lg font-semibold">TMP Travel Backoffice</span>
 
         <button onClick={handleLogout} className="text-red-400 font-medium">
           Logout
@@ -134,7 +134,7 @@ function Sidebar({ closeMenu, onLogout }) {
           hidden lg:flex items-center justify-between mb-4 
           sticky top-0 bg-slate-950 pb-3 z-10 border-b border-slate-800
         ">
-          <div className="text-xl font-semibold">Fanvist Backoffice</div>
+          <div className="text-xl font-semibold">TMP Travel Backoffice</div>
 
           <button
             onClick={onLogout}
@@ -148,7 +148,7 @@ function Sidebar({ closeMenu, onLogout }) {
       {/* ⭐ MOBILE HEADER (NO LOGOUT BUTTON) */}
       {!onLogout && (
         <div className="text-xl font-semibold mb-4">
-          Fanvist Backoffice
+          TMP Travel Backoffice
         </div>
       )}
       
