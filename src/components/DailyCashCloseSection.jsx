@@ -4,8 +4,17 @@ import { supabase } from "../lib/supabase.js";
 import { formatVND, formatDateVN, formatLocalDate } from "../utils/formatters.js";
 import { HiArrowPath, HiCheckCircle } from "react-icons/hi2";
 
-export default function DailyCashCloseSection({ drivers = [], actorName = "admin", showToast }) {
-  const [closeDate, setCloseDate] = useState(formatLocalDate(new Date()));
+export default function DailyCashCloseSection({
+  drivers = [],
+  actorName = "admin",
+  initialDate = "",
+  showToast,
+}) {
+  const [closeDate, setCloseDate] = useState(
+    initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)
+      ? initialDate
+      : formatLocalDate(new Date())
+  );
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingDriverId, setSavingDriverId] = useState(null);

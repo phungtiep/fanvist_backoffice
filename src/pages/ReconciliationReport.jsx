@@ -1,5 +1,6 @@
 // src/pages/ReconciliationReport.jsx
 import { useEffect, useMemo, useState, useContext } from "react";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 import { AuthContext } from "../context/AuthProvider.jsx";
 import BookingPaymentsModal from "../components/BookingPaymentsModal.jsx";
@@ -18,6 +19,9 @@ import {
 export default function ReconciliationReport() {
   const { user } = useContext(AuthContext);
   const actorName = user?.email || "admin";
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get("tab");
+  const initialCloseDate = searchParams.get("date") || "";
 
   const now = new Date();
   const [fromDate, setFromDate] = useState(
@@ -28,7 +32,11 @@ export default function ReconciliationReport() {
   );
   const [driverFilter, setDriverFilter] = useState("");
   const [payStatusFilter, setPayStatusFilter] = useState("");
-  const [activeTab, setActiveTab] = useState("daily"); // 'daily' | 'collector' | 'bookings' | 'closeout'
+  const [activeTab, setActiveTab] = useState(
+    initialTab && ["daily", "collector", "bookings", "closeout"].includes(initialTab)
+      ? initialTab
+      : "daily"
+  );
 
   const [drivers, setDrivers] = useState([]);
   const [rows, setRows] = useState([]);
@@ -529,6 +537,7 @@ export default function ReconciliationReport() {
         <DailyCashCloseSection
           drivers={drivers}
           actorName={actorName}
+          initialDate={initialCloseDate}
           showToast={showToast}
         />
       )}

@@ -1,5 +1,6 @@
 // src/pages/BookingsAdmin.jsx
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 import {
   HiTrash,
@@ -63,8 +64,18 @@ export default function BookingsAdmin() {
   const defaultFrom = formatLocalDate(firstOfMonth);
   const defaultTo = formatLocalDate(lastOfMonth);
 
-  // Ghi nhớ chế độ xem lần trước của người dùng
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paramView = searchParams.get("view");
+  const paramFrom = searchParams.get("from");
+  const paramTo = searchParams.get("to");
+  const paramDriver = searchParams.get("driver");
+  const paramStatus = searchParams.get("status");
+  const paramPayment = searchParams.get("payment");
+  const paramZero = searchParams.get("zero");
+
+  // Ghi nhớ chế độ xem lần trước của người dùng (ưu tiên ?view=... nếu đi từ cảnh báo)
   const [viewMode, setViewMode] = useState(() => {
+    if (paramView === "list" || paramView === "calendar") return paramView;
     try {
       const saved = localStorage.getItem(VIEW_MODE_KEY);
       return saved === "list" || saved === "calendar" ? saved : "calendar";
@@ -82,20 +93,24 @@ export default function BookingsAdmin() {
     }
   };
 
-  const [currentMonth, setCurrentMonth] = useState(firstOfMonth);
+  const [currentMonth, setCurrentMonth] = useState(() => {
+    const parsed = parseISODateSafe(paramFrom);
+    return parsed ? new Date(parsed.getFullYear(), parsed.getMonth(), 1) : firstOfMonth;
+  });
 
   // Dữ liệu
   const [bookings, setBookings] = useState([]);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
-  // Bộ lọc dùng chung cho cả 2 chế độ
+  // Bộ lọc dùng chung cho cả 2 chế độ (khởi tạo từ URL nếu có)
   const [search, setSearch] = useState("");
-  const [filterDriver, setFilterDriver] = useState("");
+  const [filterDriver, setFilterDriver] = useState(paramDriver || "");
   const [filterRoute, setFilterRoute] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
-  const [filterPayment, setFilterPayment] = useState("");
-  const [fromDate, setFromDate] = useState(defaultFrom);
-  const [toDate, setToDate] = useState(defaultTo);
+  const [filterStatus, setFilterStatus] = useState(paramStatus || "");
+  const [filterPayment, setFilterPayment] = useState(paramPayment || "");
+  const [filterZeroPrice, setFilterZeroPrice] = useState(paramZero === "1");
+  const [fromDate, setFromDate] = useState(paramFrom !== null ? paramFrom : defaultFrom);
+  const [toDate, setToDate] = useState(paramTo !== null ? paramTo : defaultTo);
 
   // UI state
   const [modalOpen, setModalOpen] = useState(false);
@@ -271,7 +286,11 @@ export default function BookingsAdmin() {
         query = query.eq("route", filterRoute);
       }
       if (filterStatus) {
-        query = query.eq("status", filterStatus);
+        if (filterStatus === "__not_cancelled__") query = query.neq("status", "cancelled");
+        else query = query.eq("status", filterStatus);
+      }
+      if (filterZeroPrice) {
+        query = query.or("total_price.is.null,total_price.eq.0");
       }
       if (filterPayment) {
         if (filterPayment === "__owing__") {
@@ -310,7 +329,7 @@ export default function BookingsAdmin() {
       setLoadingPage(false);
       setHasLoadedOnce(true);
     }
-  }, [search, filterDriver, filterRoute, filterStatus, filterPayment, fromDate, toDate]);
+  }, [search, filterDriver, filterRoute, filterStatus, filterPayment, filterZeroPrice, fromDate, toDate]);
 
   async function loadRefs() {
     const [{ data: d }, { data: v }, { data: r }, { data: c }] = await Promise.all([
@@ -350,10 +369,12 @@ export default function BookingsAdmin() {
     setFilterRoute("");
     setFilterStatus("");
     setFilterPayment("");
+    setFilterZeroPrice(false);
     const first = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1);
     const last = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0);
     setFromDate(formatLocalDate(first));
     setToDate(formatLocalDate(last));
+    setSearchParams({}, { replace: true });
   };
 
   const askDelete = (id) => setConfirmDelete({ show: true, id });
@@ -727,9 +748,18 @@ export default function BookingsAdmin() {
           filterPayment === "__owing__") && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {stats.zeroPriceCount > 0 && (
-              <span className="px-2.5 py-1 rounded-lg border bg-rose-500/15 text-rose-300 border-rose-500/30">
+              <button
+                type="button"
+                onClick={() => setFilterZeroPrice((prev) => !prev)}
+                className={`px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+                  filterZeroPrice
+                    ? "bg-rose-500/30 text-rose-100 border-rose-400 ring-2 ring-rose-400/40 font-semibold"
+                    : "bg-rose-500/15 text-rose-300 border-rose-500/30 hover:bg-rose-500/25"
+                }`}
+              >
                 ⚠ {stats.zeroPriceCount} booking giá 0đ
-              </span>
+                {filterZeroPrice ? " (đang lọc • bấm để bỏ)" : ""}
+              </button>
             )}
             {stats.unassignedCount > 0 && (
               <span className="px-2.5 py-1 rounded-lg border bg-amber-500/15 text-amber-300 border-amber-500/30">
@@ -835,6 +865,7 @@ export default function BookingsAdmin() {
               onChange={(e) => setFilterStatus(e.target.value)}
             >
               <option value="">Tất cả trạng thái chuyến</option>
+              <option value="__not_cancelled__">Chưa hủy (Tất cả trừ Đã hủy)</option>
               <option value="new">Mới (New)</option>
               <option value="confirmed">Đã xác nhận (Confirmed)</option>
               <option value="completed">Hoàn thành (Completed)</option>
