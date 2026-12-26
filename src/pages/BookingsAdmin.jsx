@@ -1,5 +1,5 @@
 // src/pages/BookingsAdmin.jsx
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase.js";
 import {
   HiTrash,
@@ -32,6 +32,23 @@ function parseISODateSafe(str) {
   if (!str || !/^\d{4}-\d{2}-\d{2}$/.test(String(str))) return null;
   const [y, m, d] = String(str).split("-").map(Number);
   return new Date(y, m - 1, d);
+}
+
+function getMonthRange(date) {
+  const y = date.getFullYear();
+  const m = date.getMonth();
+  return { start: new Date(y, m, 1), end: new Date(y, m + 1, 0) };
+}
+
+function buildCalendarDays(date) {
+  const { start, end } = getMonthRange(date);
+  const days = [];
+  const firstDay = start.getDay(); // 0=CN
+  for (let i = 0; i < firstDay; i++) days.push(null);
+  for (let d = 1; d <= end.getDate(); d++) {
+    days.push(new Date(start.getFullYear(), start.getMonth(), d));
+  }
+  return days;
 }
 
 /* =========================================================================
@@ -105,23 +122,6 @@ export default function BookingsAdmin() {
   /* =========================================================================
      HELPERS
   ========================================================================= */
-
-  function getMonthRange(date) {
-    const y = date.getFullYear();
-    const m = date.getMonth();
-    return { start: new Date(y, m, 1), end: new Date(y, m + 1, 0) };
-  }
-
-  function buildCalendarDays(date) {
-    const { start, end } = getMonthRange(date);
-    const days = [];
-    const firstDay = start.getDay(); // 0=CN
-    for (let i = 0; i < firstDay; i++) days.push(null);
-    for (let d = 1; d <= end.getDate(); d++) {
-      days.push(new Date(start.getFullYear(), start.getMonth(), d));
-    }
-    return days;
-  }
 
   function rowToForm(row) {
     return {
@@ -251,7 +251,7 @@ export default function BookingsAdmin() {
      LOADERS
   ========================================================================= */
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoadingPage(true);
     try {
       let query = supabase.from("bookings").select("*");
@@ -280,7 +280,9 @@ export default function BookingsAdmin() {
         query = query.lte("date", toDate);
       }
 
-      const { data, error } = await query.order("date", { ascending: true }).order("time", { ascending: true });
+      const { data, error } = await query
+        .order("date", { ascending: true })
+        .order("time", { ascending: true });
       if (error) throw error;
 
       const filtered = (data || []).filter((b) => {
@@ -300,7 +302,7 @@ export default function BookingsAdmin() {
       setLoadingPage(false);
       setHasLoadedOnce(true);
     }
-  }
+  }, [search, filterDriver, filterRoute, filterStatus, filterPayment, fromDate, toDate]);
 
   async function loadRefs() {
     const [{ data: d }, { data: v }, { data: r }, { data: c }] = await Promise.all([
@@ -321,7 +323,7 @@ export default function BookingsAdmin() {
 
   useEffect(() => {
     load();
-  }, [search, filterDriver, filterRoute, filterStatus, filterPayment, fromDate, toDate]);
+  }, [load]);
 
   useEffect(() => {
     document.body.style.overflow = modalOpen ? "hidden" : "auto";
@@ -1347,16 +1349,19 @@ function ModalViewEdit({
   });
 
   useEffect(() => {
-    if (modalMode !== "add" && form.id) {
-      supabase
-        .from("booking_legs")
-        .select("*")
-        .eq("booking_id", form.id)
-        .order("leg_order", { ascending: true })
-        .then(({ data }) => setLegs(data || []));
-    } else {
-      setLegs([]);
-    }
+    if (modalMode === "add" || !form.id) return;
+    let cancelled = false;
+    supabase
+      .from("booking_legs")
+      .select("*")
+      .eq("booking_id", form.id)
+      .order("leg_order", { ascending: true })
+      .then(({ data }) => {
+        if (!cancelled) setLegs(data || []);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [modalMode, form.id]);
 
   async function handlePhoneChange(raw) {
